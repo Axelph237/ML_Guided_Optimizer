@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=qsymb-smoke
 #SBATCH --output=runs/slurm/%x_%j.out
-#SBATCH --time=02:00:00
+#SBATCH --time=01:30:00
 #SBATCH --cpus-per-task=10
 #SBATCH --mem=48G
 #SBATCH --partition=caslake

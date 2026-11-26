@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=qsymb-rules
 #SBATCH --output=runs/slurm/%x_%j.out
-#SBATCH --time=24:00:00
-#SBATCH --cpus-per-task=16
-#SBATCH --mem=64G
+#SBATCH --time=03:00:00
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=24G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
 # Synthesizes the concrete, symbolic, and anchored rule files into /root in the

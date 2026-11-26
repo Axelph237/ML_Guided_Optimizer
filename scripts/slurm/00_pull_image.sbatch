@@ -3,7 +3,7 @@
 #SBATCH --output=runs/slurm/%x_%j.out
 #SBATCH --time=01:00:00
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
+#SBATCH --mem=8G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
 source scripts/slurm/env.sh

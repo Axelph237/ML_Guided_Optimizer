@@ -6,10 +6,11 @@ IMAGE_DIR="${IMAGE_DIR:-$PROJECT_ROOT/runs/image}"
 SIF="$IMAGE_DIR/qsymb.sif"
 OVERLAY="$IMAGE_DIR/qsymb-root.img"
 IMAGE_REF="docker://xiaoqianghweye/qsymb:oopsla26-v2"
+# Keep the pull cache next to the image instead of in the small home directory.
+export APPTAINER_CACHEDIR="${APPTAINER_CACHEDIR:-$IMAGE_DIR/cache}"
 
-module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
-APPTAINER="$(command -v apptainer || command -v singularity || true)"
-[ -n "$APPTAINER" ] || { echo "FATAL: neither apptainer nor singularity is on PATH" >&2; exit 1; }
+set +u; module load apptainer/1.4.1; set -u
+APPTAINER="$(command -v apptainer)"
 
 # The artifact hard-codes /root for its jar, rule files, and helper scripts.
 # The overlay makes /root writable and persistent across jobs. Only one job

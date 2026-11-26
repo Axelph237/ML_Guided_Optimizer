@@ -1,9 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=qsymb-inspect
 #SBATCH --output=runs/slurm/%x_%j.out
-#SBATCH --time=00:15:00
+#SBATCH --time=00:10:00
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=4G
+#SBATCH --mem=2G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
 source scripts/slurm/env.sh
