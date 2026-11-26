@@ -3,7 +3,7 @@
 #SBATCH --output=runs/slurm/%x_%j.out
 #SBATCH --time=01:30:00
 #SBATCH --cpus-per-task=10
-#SBATCH --mem=48G
+#SBATCH --mem=64G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
 #SBATCH --mail-type=BEGIN,END,FAIL
