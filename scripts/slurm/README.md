@@ -8,7 +8,7 @@ Run the jobs in this order. Each one depends on the previous one finishing.
 |---|---|---|
 | `00_pull_image.sbatch` | Pulls the Qsymb artifact image into `runs/image/qsymb.sif` and creates an 8 GB overlay that makes the image's `/root` writable | 4 CPUs, 8 GB, 1 h |
 | `01_inspect_image.sbatch` | Lists what the image ships in `/root` (jar, rule files, tools). Read its log before running the next job | 1 CPU, 2 GB, 10 min |
-| `02_kick_start.sbatch [gatesets...]` | Synthesizes the rule files into the overlay. Defaults to `ibmnew nam` | 4 CPUs, 24 GB, 3 h |
+| `02_kick_start.sbatch [gatesets...]` | Optional. Synthesizes fresh rule files into the overlay, defaulting to `ibmnew nam`. The `oopsla26-v2` image already ships rule files for all four gate sets, so skip this unless you want to regenerate them | 4 CPUs, 24 GB, 3 h |
 | `03_smoke_baseline.sbatch` | Milestone 1. Runs the unmodified optimizer on the 5 benchmarks in `smoke_benchmarks.txt` for 1 h each, in parallel, then compares the results with `paper_results/qsymb_ibmnew_results.csv` | 10 CPUs, 48 GB, 1.5 h |
 
 ## Partition and account

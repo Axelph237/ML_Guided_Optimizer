@@ -8,6 +8,8 @@ OVERLAY="$IMAGE_DIR/qsymb-root.img"
 IMAGE_REF="docker://xiaoqianghweye/qsymb:oopsla26-v2"
 # Keep the pull cache next to the image instead of in the small home directory.
 export APPTAINER_CACHEDIR="${APPTAINER_CACHEDIR:-$IMAGE_DIR/cache}"
+# The image installs egglog-experimental under /root, which apptainer exec leaves off PATH.
+export APPTAINERENV_PREPEND_PATH="/root/.cargo/bin:/root/egglog-experimental/target/release"
 
 set +u; module load apptainer/1.4.1; set -u
 APPTAINER="$(command -v apptainer)"

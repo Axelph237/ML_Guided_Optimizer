@@ -15,4 +15,7 @@ qsymb_exec_ro bash -c '
   java -version 2>&1 | head -1; python3 --version
   python3 -c "import qiskit, sympy, z3; print(\"qiskit\", qiskit.__version__)"
   echo "== git"; git -C /root log -1 --oneline 2>&1 || true
+  echo "== env"; echo "HOME=$HOME"; echo "PATH=$PATH"
+  echo "== egglog binaries"; find /root /usr/local -maxdepth 5 -type f -name "egglog*" -perm -u+x 2>/dev/null
+  echo "== egglog run"; echo "(check (= 1 1))" | egglog-experimental 2>&1 | tail -3
 '
