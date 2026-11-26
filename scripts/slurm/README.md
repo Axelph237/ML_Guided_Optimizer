@@ -22,6 +22,16 @@ Every `.sbatch` file sets these two lines for UChicago RCC:
 
 To change either one, edit those lines in each file. The time, CPU, and memory requests above are estimates and can be changed in the `#SBATCH` header of each file.
 
+## Email notifications
+
+Every job sends mail when it starts, ends, or fails (`--mail-type=BEGIN,END,FAIL`). The address is not in the scripts, because the repository is public. Set it once on RCC by adding this line to `~/.bashrc`, then log in again:
+
+```
+export SBATCH_MAIL_USER=<your address>
+```
+
+`sbatch` reads `SBATCH_MAIL_USER` from the environment at submit time.
+
 ## Assumptions to check
 
 - `env.sh` loads `apptainer/1.4.1`, the newest of the versions RCC offers (1.1.4, 1.2.4, 1.4.1).

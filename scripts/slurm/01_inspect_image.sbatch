@@ -6,6 +6,7 @@
 #SBATCH --mem=2G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
+#SBATCH --mail-type=BEGIN,END,FAIL
 source scripts/slurm/env.sh
 qsymb_exec_ro bash -c '
   echo "== /root"; ls -la /root

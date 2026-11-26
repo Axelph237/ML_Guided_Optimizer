@@ -6,6 +6,7 @@
 #SBATCH --mem=8G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
+#SBATCH --mail-type=BEGIN,END,FAIL
 source scripts/slurm/env.sh
 mkdir -p "$IMAGE_DIR"
 [ -f "$SIF" ] || "$APPTAINER" pull "$SIF" "$IMAGE_REF"

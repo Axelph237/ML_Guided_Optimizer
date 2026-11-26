@@ -6,6 +6,7 @@
 #SBATCH --mem=48G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
+#SBATCH --mail-type=BEGIN,END,FAIL
 # Milestone 1: runs the unmodified artifact on 5 small IBM-Eagle benchmarks
 # with the paper's 1-hour budget, then compares against paper_results.
 source scripts/slurm/env.sh

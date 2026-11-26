@@ -6,6 +6,7 @@
 #SBATCH --mem=24G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
+#SBATCH --mail-type=BEGIN,END,FAIL
 # Synthesizes the concrete, symbolic, and anchored rule files into /root in the
 # overlay. Usage: sbatch scripts/slurm/02_kick_start.sbatch ibmnew [nam ...]
 source scripts/slurm/env.sh
