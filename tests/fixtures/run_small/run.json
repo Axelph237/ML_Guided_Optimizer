@@ -8,5 +8,6 @@
   "temperature": 10.0,
   "min_symb_size": 1,
   "max_symb_size": 6,
+  "seed": 30,
   "started_at": "2026-11-26T10:00:00Z"
 }

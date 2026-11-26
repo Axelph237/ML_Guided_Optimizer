@@ -118,11 +118,15 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 
 ## Training loop
 
-**Data splits.** Split Qsymb's 135 benchmarks by circuit family (for example, every `gf2^n_mult` in the same split) into 70/15/15 train, validation, and test. Add training circuits made from random windows of training benchmarks and random circuits in the gate set.
+**Benchmarks.** Every run uses `benchmarks/qsymb_benchmarks/`, a copy of Qsymb's IBM-Eagle and Nam benchmarks in which each circuit has a single register `q` (`qpolicy.data.registers`; 20 of 270 files are rewritten, with identical gates and flat qubit indices). The trajectory log requires that layout.
+
+**Data splits.** `qpolicy.data.splits` assigns Qsymb's 135 circuits to train, validation, and test by circuit family, so every `gf2^n_mult` size, every Heisenberg step count, and so on lands in one split. The result is in `splits/`: 99 training circuits in 35 families, 20 validation circuits in 8 families, and 16 test circuits in 7 families. The same split applies to both gate sets. Training circuits made from random windows of training benchmarks are a later addition.
 
 **Stage 0: collect data under the uniform policy.**
-- Run the instrumented Qsymb on the training circuits with `UniformPolicy`, using many seeds and a 10-minute budget, as a Slurm array.
-- Densify the labels: for a sample of logged states, try every rule offline and record whether each matched and its $\Delta$cost. The uniform runs alone only label the rules they happened to try.
+- Run the instrumented Qsymb on the training circuits with `UniformProposer`, using several seeds (`-seed`) and a 10-minute budget, as a Slurm array (`scripts/slurm/05_collect.sh`).
+- Densify the labels: for a sample of logged states, try every rule offline and record whether each matched and its $\Delta$cost. The uniform runs alone only label the rules they happened to try, and fewer than 1% of their attempts match.
+
+**What the first live logs showed.** A 10-minute run on 5 small circuits (job `04`) logged 28,121 attempts. About 99% were `no_match` or `skipped_gates`, every match was accepted, and only about 25% of symbolic threads found any move before using up their 20% budget. All symbolic attempts together took 4 to 11% of the run's wall time, and they overlap with egglog. So the policy's lever is the share of threads that find a move and the value of the move chosen, not CPU time saved.
 
 **Stage 1: supervised training (contextual bandit).**
 
@@ -176,9 +180,9 @@ final_proj/
 
 ## Milestones
 
-1. Build the fork in the container and reproduce the uniform baseline on 5 small benchmarks, matching `paper_results/qsymb_ibmnew_results.csv` within noise.
-2. Add `RuleProposer` and `UniformProposer` with no behavior change (this is the parity check), then add the trajectory log. Done, except running it on a live SA job in the container.
-3. Write the Python data pipeline (`qasm_graph`, `rules`, `dataset`) and its tests.
+1. Done. Reproduce the uniform baseline on 5 small benchmarks on RCC. All 5 matched the paper's two-qubit-gate counts exactly (job `03`).
+2. Done. Add `RuleProposer`, `UniformProposer`, and the trajectory log, then run them live. Job `04` produced 5 valid run logs.
+3. In progress. Python data pipeline: schema loader, circuit and rule graphs, register normalization, and family splits are done. Next are the collection campaign (`05`), the densify job, and `dataset.py`.
 4. Build the model and Stage 1 training on IBM-Eagle.
 5. Add `server.py` and `RemotePolicy`, then run an end-to-end smoke test.
 6. Run Stage 2 iterations, then the full evaluation on IBM-Eagle and Nam.
@@ -200,5 +204,5 @@ final_proj/
 - **Evaluation:** run the test split with 3 seeds at 10-minute and 60-minute budgets, policy versus uniform, and report:
   - 2-qubit-gate count at fixed times
   - time to reach the uniform policy's 60-minute result
-  - symbolic attempts per successful application
+  - share of symbolic threads that find a move, and moves found per run
   - server latency per call

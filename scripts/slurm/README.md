@@ -11,6 +11,7 @@ Run the jobs in this order. Each one depends on the previous one finishing. Job 
 | `02_kick_start.sbatch [gatesets...]` | Optional. Synthesizes fresh rule files into the overlay, defaulting to `ibmnew nam`. The `oopsla26-v2` image already ships rule files for all four gate sets, so skip this unless you want to regenerate them | 4 CPUs, 24 GB, 3 h |
 | `03_smoke_baseline.sbatch` | Milestone 1. Runs the unmodified optimizer on the 5 benchmarks in `smoke_benchmarks.txt` for 1 h each, in parallel, then compares the results with `paper_results/qsymb_ibmnew_results.csv` | 10 CPUs, 64 GB, 1.5 h |
 | `04_fork_logging.sbatch` | Milestone 2. Builds the `learned-policy` fork and reruns the smoke benchmarks for 10 minutes each with trajectory logging on, writing logs to `runs/forklog_<jobid>/logs/`. Validate them on your Mac with `uv run python scripts/validate_runs.py runs/forklog_<jobid>/logs` | 10 CPUs, 64 GB, 40 min |
+| `05_collect.sh <name> [gatesets] [seeds] [timeout_s]` | Not a Slurm job: run it on a login node. Starts a data-collection campaign in `runs/collect_<name>/`. It submits `05a_build_jar.sbatch` (builds the fork once and copies the jar into the campaign folder) and then the array `05b_collect_task.sbatch`, where each task runs 5 training circuits for one gate set and seed with logging on. Defaults: `ibmnew`, seeds `1 2`, 600 s. At most 10 tasks run at once | build: 2 CPUs, 4 GB, 15 min. Each task: 10 CPUs, 64 GB, 30 min |
 
 ## Partition and account
 

@@ -101,6 +101,7 @@ class RunMeta:
     temperature: float
     min_symb_size: int
     max_symb_size: int
+    seed: int
     started_at: datetime
 
 
@@ -262,6 +263,7 @@ def _parse_run(path: Path) -> RunMeta:
         temperature=float(r["temperature"]),
         min_symb_size=r["min_symb_size"],
         max_symb_size=r["max_symb_size"],
+        seed=r["seed"],
         started_at=started_at,
     )
 

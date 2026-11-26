@@ -3,18 +3,60 @@
   "$id": "run.schema.json",
   "title": "Run metadata",
   "type": "object",
-  "required": ["run_id", "gateset", "circuit", "objective", "policy", "timeout_s", "temperature", "min_symb_size", "max_symb_size", "started_at"],
+  "required": [
+    "run_id",
+    "gateset",
+    "circuit",
+    "objective",
+    "policy",
+    "timeout_s",
+    "temperature",
+    "min_symb_size",
+    "max_symb_size",
+    "seed",
+    "started_at"
+  ],
   "additionalProperties": false,
   "properties": {
-    "run_id": {"type": "string"},
-    "gateset": {"type": "string"},
-    "circuit": {"type": "string", "description": "path of the input QASM file as passed to -b (--benchmark)"},
-    "objective": {"enum": ["TWO_Q", "TOTAL"]},
-    "policy": {"type": "string", "description": "value of -policy, e.g. uniform"},
-    "timeout_s": {"type": "integer"},
-    "temperature": {"type": "number"},
-    "min_symb_size": {"type": "integer"},
-    "max_symb_size": {"type": "integer"},
-    "started_at": {"type": "string", "format": "date-time"}
+    "run_id": {
+      "type": "string"
+    },
+    "gateset": {
+      "type": "string"
+    },
+    "circuit": {
+      "type": "string",
+      "description": "path of the input QASM file as passed to -b (--benchmark)"
+    },
+    "objective": {
+      "enum": [
+        "TWO_Q",
+        "TOTAL"
+      ]
+    },
+    "policy": {
+      "type": "string",
+      "description": "value of -policy, e.g. uniform"
+    },
+    "timeout_s": {
+      "type": "integer"
+    },
+    "temperature": {
+      "type": "number"
+    },
+    "min_symb_size": {
+      "type": "integer"
+    },
+    "max_symb_size": {
+      "type": "integer"
+    },
+    "seed": {
+      "type": "integer",
+      "description": "base seed of the SA random streams (-seed, default 30)"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    }
   }
 }
