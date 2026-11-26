@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "state.schema.json",
+  "title": "Circuit handed to the symbolic thread",
+  "type": "object",
+  "required": [
+    "state_hash",
+    "step",
+    "cost",
+    "qasm"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "state_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of qasm"
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "optimize_SA outer iteration counter k when the thread was spawned"
+    },
+    "cost": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "qasm": {
+      "type": "string",
+      "pattern": "^OPENQASM 2\\.0;\ninclude \"qelib1\\.inc\";\nqreg q\\[[0-9]+\\];\n",
+      "description": "complete OpenQASM 2.0 program: the header, one qreg q[n] where n is the input circuit's qubit count for the whole run, then the gate lines from CircuitDAG.toQASM(); qasm hashes over this full text"
+    }
+  }
+}

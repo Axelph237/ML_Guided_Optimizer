@@ -1,0 +1,207 @@
+{
+  "gateset": "ibmnew",
+  "rules": [
+    {
+      "id": 0,
+      "key": "b87e41fdfecfa73a10ee55b925d1a2fa79995c12f96e85825f94752b9228eace",
+      "kind": "monomial",
+      "lhs": [
+        {
+          "op": "gate",
+          "name": "rz",
+          "qubits": [
+            "q0"
+          ],
+          "params": [
+            "theta1"
+          ]
+        },
+        {
+          "op": "symb",
+          "max_qubits": 1
+        },
+        {
+          "op": "gate",
+          "name": "rz",
+          "qubits": [
+            "q0"
+          ],
+          "params": [
+            "theta2"
+          ]
+        }
+      ],
+      "rhs": [
+        {
+          "op": "symb",
+          "max_qubits": 1
+        },
+        {
+          "op": "gate",
+          "name": "rz",
+          "qubits": [
+            "q0"
+          ],
+          "params": [
+            "theta1+theta2"
+          ]
+        }
+      ],
+      "lhs_text": "(Cons (RZ q0 theta1) (Cons (SYMB 1) (Cons (RZ q0 theta2) c)))",
+      "rhs_text": "(Cons (SYMB 1) (Cons (RZ q0 (+ theta1 theta2)) c))"
+    },
+    {
+      "id": 1,
+      "key": "4191b4161945d5ee160dc5c5016d1d9a8d760a639708eb5b64e8fcd0ddc02914",
+      "kind": "matrix",
+      "lhs": [
+        {
+          "op": "gate",
+          "name": "cx",
+          "qubits": [
+            "q0",
+            "q1"
+          ],
+          "params": []
+        },
+        {
+          "op": "symb",
+          "max_qubits": 2
+        },
+        {
+          "op": "gate",
+          "name": "cx",
+          "qubits": [
+            "q0",
+            "q1"
+          ],
+          "params": []
+        }
+      ],
+      "rhs": [
+        {
+          "op": "symb",
+          "max_qubits": 2
+        }
+      ],
+      "lhs_text": "(Cons (CX q0 q1) (Cons (SYMB 2) (Cons (CX q0 q1) c)))",
+      "rhs_text": "(Cons (SYMB 2) c)"
+    },
+    {
+      "id": 2,
+      "key": "70c10c8184cb9966877656a8783f1ea8e1e0d856e5043d29cdd7274401071d25",
+      "kind": "monomial",
+      "lhs": [
+        {
+          "op": "gate",
+          "name": "sx",
+          "qubits": [
+            "q0"
+          ],
+          "params": []
+        },
+        {
+          "op": "gate",
+          "name": "rz",
+          "qubits": [
+            "q0"
+          ],
+          "params": [
+            "pi/2"
+          ]
+        },
+        {
+          "op": "symb",
+          "max_qubits": 2
+        }
+      ],
+      "rhs": [
+        {
+          "op": "symb",
+          "max_qubits": 2
+        },
+        {
+          "op": "gate",
+          "name": "rz",
+          "qubits": [
+            "q0"
+          ],
+          "params": [
+            "-pi/2"
+          ]
+        },
+        {
+          "op": "gate",
+          "name": "sx",
+          "qubits": [
+            "q0"
+          ],
+          "params": []
+        }
+      ],
+      "lhs_text": "(Cons (SX q0) (Cons (RZ q0 pi/2) (Cons (SYMB 2) c)))",
+      "rhs_text": "(Cons (SYMB 2) (Cons (RZ q0 -pi/2) (Cons (SX q0) c)))"
+    },
+    {
+      "id": 3,
+      "key": "ccad073bf33475c8184c4e2a38f205d5ed2358d8f467f603b619bd750f2f028f",
+      "kind": "matrix",
+      "lhs": [
+        {
+          "op": "symb",
+          "max_qubits": 1
+        },
+        {
+          "op": "gate",
+          "name": "x",
+          "qubits": [
+            "q1"
+          ],
+          "params": []
+        },
+        {
+          "op": "gate",
+          "name": "cx",
+          "qubits": [
+            "q1",
+            "q0"
+          ],
+          "params": []
+        }
+      ],
+      "rhs": [
+        {
+          "op": "gate",
+          "name": "cx",
+          "qubits": [
+            "q1",
+            "q0"
+          ],
+          "params": []
+        },
+        {
+          "op": "gate",
+          "name": "x",
+          "qubits": [
+            "q1"
+          ],
+          "params": []
+        },
+        {
+          "op": "gate",
+          "name": "x",
+          "qubits": [
+            "q0"
+          ],
+          "params": []
+        },
+        {
+          "op": "symb",
+          "max_qubits": 1
+        }
+      ],
+      "lhs_text": "(Cons (SYMB 1) (Cons (X q1) (Cons (CX q1 q0) c)))",
+      "rhs_text": "(Cons (CX q1 q0) (Cons (X q1) (Cons (X q0) (Cons (SYMB 1) c))))"
+    }
+  ]
+}

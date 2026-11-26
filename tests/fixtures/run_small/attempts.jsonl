@@ -1,0 +1,5 @@
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 0, "attempt": 0, "rule_id": 2, "outcome": "skipped_gates", "wall_ms": 0}
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 0, "attempt": 1, "rule_id": 0, "outcome": "no_match", "wall_ms": 3}
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 0, "attempt": 2, "rule_id": 1, "outcome": "accepted", "cost_after": 0, "wall_ms": 410}
+{"state_hash": "ee9305e1b35b99c1653ec7bfdbd958c3daa4e89a16c9b259c60c11675e56e89f", "step": 1, "attempt": 0, "rule_id": 3, "outcome": "rejected", "cost_after": 1, "wall_ms": 380}
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 2, "attempt": 0, "rule_id": 0, "outcome": "no_match", "wall_ms": 2}

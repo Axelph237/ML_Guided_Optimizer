@@ -1,0 +1,312 @@
+"""Load and validate one optimizer run directory written by the Qsymb fork.
+
+This module is the only place that sees raw JSON. Everything it returns is a
+frozen, typed record that the rest of `qpolicy` trusts without re-checking.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from functools import cache, cached_property
+from pathlib import Path
+from typing import Any, Literal, NewType
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+
+SCHEMA_DIR = Path(__file__).resolve().parents[3] / "schemas"
+
+StateHash = NewType("StateHash", str)
+RuleId = NewType("RuleId", int)
+
+
+class RunDirError(ValueError):
+    """A run directory violates the contract in `schemas/`."""
+
+    def __init__(self, path: Path, line: int | None, message: str):
+        where = f"{path}:{line}" if line is not None else str(path)
+        super().__init__(f"{where}: {message}")
+        self.path = path
+        self.line = line
+
+
+class Objective(Enum):
+    TWO_Q = "TWO_Q"
+    TOTAL = "TOTAL"
+
+
+class RuleKind(Enum):
+    MONOMIAL = "monomial"
+    MATRIX = "matrix"
+
+
+class Outcome(Enum):
+    SKIPPED_GATES = "skipped_gates"
+    NO_MATCH = "no_match"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+    @property
+    def matched(self) -> bool:
+        return self in (Outcome.ACCEPTED, Outcome.REJECTED)
+
+
+@dataclass(frozen=True)
+class GateItem:
+    name: str
+    qubits: tuple[str, ...]
+    params: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SymbItem:
+    """The symbolic sub-circuit slot $S$ of an anchored rule, acting on rule-local qubits `q0` to `q{max_qubits - 1}`."""
+
+    max_qubits: int
+
+
+SideItem = GateItem | SymbItem
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: RuleId
+    key: str
+    kind: RuleKind
+    lhs: tuple[SideItem, ...]
+    rhs: tuple[SideItem, ...]
+    lhs_text: str
+    rhs_text: str
+
+
+@dataclass(frozen=True)
+class RuleSet:
+    gateset: str
+    rules: tuple[Rule, ...]
+
+
+@dataclass(frozen=True)
+class RunMeta:
+    run_id: str
+    gateset: str
+    circuit: str
+    objective: Objective
+    policy: str
+    timeout_s: int
+    temperature: float
+    min_symb_size: int
+    max_symb_size: int
+    started_at: datetime
+
+
+@dataclass(frozen=True)
+class ThreadKey:
+    """One symbolic thread: the logged state it was spawned on and the step it was spawned at."""
+
+    state_hash: StateHash
+    step: int
+
+
+@dataclass(frozen=True)
+class State:
+    thread: ThreadKey
+    cost: int
+    qasm: str
+
+
+@dataclass(frozen=True)
+class Burst:
+    step: int
+    cost_in: int
+    cost_out: int
+    timed_out: bool
+    wall_ms: int
+
+
+@dataclass(frozen=True)
+class Missed:
+    outcome: Literal[Outcome.SKIPPED_GATES, Outcome.NO_MATCH]
+
+
+@dataclass(frozen=True)
+class Matched:
+    outcome: Literal[Outcome.ACCEPTED, Outcome.REJECTED]
+    cost_after: int
+
+
+@dataclass(frozen=True)
+class Attempt:
+    thread: ThreadKey
+    attempt: int
+    rule_id: RuleId
+    result: Missed | Matched
+    wall_ms: int
+
+    @property
+    def outcome(self) -> Outcome:
+        return self.result.outcome
+
+
+@dataclass(frozen=True)
+class RunDir:
+    path: Path
+    run: RunMeta
+    rules: RuleSet
+    states: tuple[State, ...]
+    bursts: tuple[Burst, ...]
+    attempts: tuple[Attempt, ...]
+
+    def state(self, thread: ThreadKey) -> State:
+        return self._states_by_thread[thread]
+
+    @cached_property
+    def _states_by_thread(self) -> dict[ThreadKey, State]:
+        return {s.thread: s for s in self.states}
+
+
+@cache
+def _validator(schema_name: str) -> Draft202012Validator:
+    schema = json.loads((SCHEMA_DIR / schema_name).read_text())
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def _check(raw: Any, schema_name: str, path: Path, line: int | None) -> dict[str, Any]:
+    error = best_match(_validator(schema_name).iter_errors(raw))
+    if error is not None:
+        loc = "/".join(str(p) for p in error.absolute_path) or "<root>"
+        raise RunDirError(path, line, f"{schema_name} at {loc}: {error.message}")
+    return raw
+
+
+def _read_json(path: Path, schema_name: str) -> dict[str, Any]:
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RunDirError(path, None, str(exc)) from exc
+    return _check(raw, schema_name, path, None)
+
+
+def _read_jsonl(path: Path, schema_name: str) -> list[tuple[int, dict[str, Any]]]:
+    try:
+        text = path.read_text()
+    except OSError as exc:
+        raise RunDirError(path, None, str(exc)) from exc
+    records = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise RunDirError(path, lineno, str(exc)) from exc
+        records.append((lineno, _check(raw, schema_name, path, lineno)))
+    return records
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _parse_side(raw: list[dict[str, Any]], path: Path, where: str) -> tuple[SideItem, ...]:
+    items: list[SideItem] = [
+        SymbItem(item["max_qubits"]) if item["op"] == "symb"
+        else GateItem(item["name"], tuple(item["qubits"]), tuple(item["params"]))
+        for item in raw
+    ]
+    n_symb = sum(isinstance(i, SymbItem) for i in items)
+    if n_symb != 1:
+        raise RunDirError(path, None, f"{where} has {n_symb} symb items, expected exactly 1")
+    return tuple(items)
+
+
+def _parse_rules(path: Path) -> RuleSet:
+    raw = _read_json(path, "rules.schema.json")
+    rules = []
+    for index, r in enumerate(raw["rules"]):
+        where = f"rules[{index}]"
+        if r["id"] != index:
+            raise RunDirError(path, None, f"{where}.id is {r['id']}, expected its index {index}")
+        if r["key"] != _sha256(r["lhs_text"] + "\n" + r["rhs_text"]):
+            raise RunDirError(path, None, f"{where}.key is not sha256(lhs_text + '\\n' + rhs_text)")
+        rules.append(Rule(
+            id=RuleId(index),
+            key=r["key"],
+            kind=RuleKind(r["kind"]),
+            lhs=_parse_side(r["lhs"], path, f"{where}.lhs"),
+            rhs=_parse_side(r["rhs"], path, f"{where}.rhs"),
+            lhs_text=r["lhs_text"],
+            rhs_text=r["rhs_text"],
+        ))
+    return RuleSet(gateset=raw["gateset"], rules=tuple(rules))
+
+
+def _parse_run(path: Path) -> RunMeta:
+    r = _read_json(path, "run.schema.json")
+    try:
+        started_at = datetime.fromisoformat(r["started_at"])
+    except ValueError as exc:
+        raise RunDirError(path, None, f"started_at: {exc}") from exc
+    return RunMeta(
+        run_id=r["run_id"],
+        gateset=r["gateset"],
+        circuit=r["circuit"],
+        objective=Objective(r["objective"]),
+        policy=r["policy"],
+        timeout_s=r["timeout_s"],
+        temperature=float(r["temperature"]),
+        min_symb_size=r["min_symb_size"],
+        max_symb_size=r["max_symb_size"],
+        started_at=started_at,
+    )
+
+
+_QREG = re.compile(r"qreg q\[([0-9]+)\];")
+
+
+def _parse_states(path: Path) -> tuple[State, ...]:
+    states: dict[ThreadKey, State] = {}
+    run_qubits: int | None = None
+    for lineno, r in _read_jsonl(path, "state.schema.json"):
+        if r["state_hash"] != _sha256(r["qasm"]):
+            raise RunDirError(path, lineno, "state_hash is not sha256(qasm)")
+        thread = ThreadKey(StateHash(r["state_hash"]), r["step"])
+        if thread in states:
+            raise RunDirError(path, lineno, f"duplicate state {thread.state_hash} at step {thread.step}")
+        num_qubits = int(_QREG.search(r["qasm"])[1])
+        if run_qubits is not None and num_qubits != run_qubits:
+            raise RunDirError(path, lineno, f"qreg q[{num_qubits}] differs from the run's q[{run_qubits}]")
+        run_qubits = num_qubits
+        states[thread] = State(thread, r["cost"], r["qasm"])
+    return tuple(states.values())
+
+
+def _parse_attempts(path: Path, num_rules: int, threads: set[ThreadKey]) -> tuple[Attempt, ...]:
+    attempts = []
+    for lineno, r in _read_jsonl(path, "attempt.schema.json"):
+        if r["rule_id"] >= num_rules:
+            raise RunDirError(path, lineno, f"rule_id {r['rule_id']} is not in rules.json ({num_rules} rules)")
+        thread = ThreadKey(StateHash(r["state_hash"]), r["step"])
+        if thread not in threads:
+            raise RunDirError(path, lineno, f"no state {thread.state_hash} at step {thread.step} in states.jsonl")
+        outcome = Outcome(r["outcome"])
+        result = Matched(outcome, r["cost_after"]) if outcome.matched else Missed(outcome)
+        attempts.append(Attempt(thread, r["attempt"], RuleId(r["rule_id"]), result, r["wall_ms"]))
+    return tuple(attempts)
+
+
+def load_run_dir(path: str | Path) -> RunDir:
+    root = Path(path)
+    run = _parse_run(root / "run.json")
+    rules = _parse_rules(root / "rules.json")
+    if rules.gateset != run.gateset:
+        raise RunDirError(root / "rules.json", None, f"gateset {rules.gateset!r} differs from run.json's {run.gateset!r}")
+    states = _parse_states(root / "states.jsonl")
+    bursts = tuple(Burst(**r) for _, r in _read_jsonl(root / "bursts.jsonl", "burst.schema.json"))
+    attempts = _parse_attempts(root / "attempts.jsonl", len(rules.rules), {s.thread for s in states})
+    return RunDir(root, run, rules, states, bursts, attempts)

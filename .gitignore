@@ -1,0 +1,11 @@
+.DS_Store
+.tools/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+/data/
+/runs/
+todo.md
+*.sif
+/references/

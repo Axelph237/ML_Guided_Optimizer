@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rules.schema.json",
+  "title": "Symbolic rule set seen by SymbolicThread",
+  "type": "object",
+  "required": [
+    "gateset",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "gateset": {
+      "type": "string"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "lhs",
+          "rhs",
+          "lhs_text",
+          "rhs_text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "equals the array index"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "kind": {
+            "enum": [
+              "monomial",
+              "matrix"
+            ]
+          },
+          "lhs": {
+            "$ref": "#/$defs/side"
+          },
+          "rhs": {
+            "$ref": "#/$defs/side"
+          },
+          "lhs_text": {
+            "type": "string",
+            "description": "rule side exactly as Qsymb stores it"
+          },
+          "rhs_text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "side": {
+      "type": "array",
+      "description": "items in circuit order; exactly one item has op = symb",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/gate"
+          },
+          {
+            "$ref": "#/$defs/symb"
+          }
+        ]
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": [
+        "op",
+        "name",
+        "qubits",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "gate"
+        },
+        "name": {
+          "type": "string",
+          "description": "lower-case gate name as in QASM, e.g. cx, rz, sx"
+        },
+        "qubits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "rule-local qubit names, e.g. q0"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "angle expressions as text, e.g. theta1 or pi/2"
+        }
+      }
+    },
+    "symb": {
+      "type": "object",
+      "required": [
+        "op",
+        "max_qubits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "symb"
+        },
+        "max_qubits": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "qubit bound of S, the k in (SYMB k)"
+        }
+      }
+    }
+  }
+}

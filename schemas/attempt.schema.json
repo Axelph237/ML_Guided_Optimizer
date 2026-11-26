@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "attempt.schema.json",
+  "title": "One symbolic rule attempt",
+  "type": "object",
+  "required": [
+    "state_hash",
+    "step",
+    "attempt",
+    "rule_id",
+    "outcome",
+    "wall_ms"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "state_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "the states.jsonl entry this thread was spawned on"
+    },
+    "step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "step of the states.jsonl entry this thread was spawned on; (state_hash, step) identifies the thread"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "position of this attempt within its thread"
+    },
+    "rule_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "outcome": {
+      "enum": [
+        "skipped_gates",
+        "no_match",
+        "accepted",
+        "rejected"
+      ],
+      "description": "skipped_gates: rule needs a gate the circuit lacks; no_match: matcher found nothing; accepted/rejected: matched and the annealing test kept or discarded the result"
+    },
+    "cost_after": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "present only when the rule matched"
+    },
+    "wall_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "if": {
+    "properties": {
+      "outcome": {
+        "enum": [
+          "accepted",
+          "rejected"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "cost_after"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "cost_after"
+      ]
+    }
+  }
+}

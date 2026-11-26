@@ -1,0 +1,12 @@
+{
+  "run_id": "fixture-0001",
+  "gateset": "ibmnew",
+  "circuit": "qsymb_benchmarks/ibmnew/tof_3.qasm",
+  "objective": "TWO_Q",
+  "policy": "uniform",
+  "timeout_s": 60,
+  "temperature": 10.0,
+  "min_symb_size": 1,
+  "max_symb_size": 6,
+  "started_at": "2026-11-26T10:00:00Z"
+}

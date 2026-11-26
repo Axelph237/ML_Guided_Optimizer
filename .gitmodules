@@ -1,0 +1,4 @@
+[submodule "third_party/qsymb"]
+	path = third_party/qsymb
+	url = https://github.com/Axelph237/QSymb-Learned.git
+	branch = learned-policy

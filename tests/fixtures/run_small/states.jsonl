@@ -1,0 +1,3 @@
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 0, "cost": 2, "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncx q[0],q[1];\nrz(pi/4) q[1];\ncx q[0],q[1];\n"}
+{"state_hash": "ee9305e1b35b99c1653ec7bfdbd958c3daa4e89a16c9b259c60c11675e56e89f", "step": 1, "cost": 0, "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nrz(pi/4) q[1];\n"}
+{"state_hash": "9199fba358d330dad39148febf7449bd0136ef77db162a3e875885e6679a056f", "step": 2, "cost": 2, "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncx q[0],q[1];\nrz(pi/4) q[1];\ncx q[0],q[1];\n"}

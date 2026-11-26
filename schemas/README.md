@@ -1,0 +1,27 @@
+# Data contracts between the Qsymb fork and `qpolicy`
+
+The Java optimizer writes these files when it is run with `-log-dir <dir>`. The Python package reads them. Both sides validate against the JSON Schemas in this folder. Changing a field means changing the schema, the Java writer, and the Python reader in the same commit.
+
+One optimizer run writes one directory. All five files are created when the run starts, so a run that never reaches a symbolic attempt still has an empty `attempts.jsonl`. Each file has exactly one writer thread, so no file is shared between threads.
+
+| File | Writer | One line per | Schema |
+|---|---|---|---|
+| `run.json` | main thread, once at start | run | `run.schema.json` |
+| `rules.json` | main thread, once at start | rule set | `rules.schema.json` |
+| `states.jsonl` | main thread | circuit handed to the symbolic thread | `state.schema.json` |
+| `bursts.jsonl` | main thread | egglog saturation burst | `burst.schema.json` |
+| `attempts.jsonl` | symbolic thread | symbolic rule attempt | `attempt.schema.json` |
+
+## Rule ids
+
+`rule_id` is the index into the exact list `SymbolicThread` samples from. That list is the valid monomial rules followed by the valid matrix rules, after `optimize_SA` filters them. `rules.json` is written from that same list, so ids in `attempts.jsonl` always resolve against the `rules.json` in the same directory.
+
+Ids are only meaningful within one run directory. To compare rules across runs, use `rules[i].key`, a SHA-256 hex digest of the rule's `lhs_text`, a newline, and its `rhs_text`.
+
+## Costs
+
+Every `cost_*` field is the run's optimization objective (`objective` in `run.json`). The default objective is the two-qubit-gate count.
+
+## States
+
+Each `states.jsonl` line holds a complete OpenQASM 2.0 program with one `qreg q[n]`, where `n` is the input circuit's qubit count. The count stays fixed for the run even if rewrites leave some qubits idle. The same circuit can be logged at several steps, so an attempt names its thread by `(state_hash, step)`.

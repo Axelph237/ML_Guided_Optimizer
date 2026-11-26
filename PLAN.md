@@ -1,0 +1,204 @@
+# Plan: a learned rule-application policy for Qsymb
+
+## Context
+
+This project replaces the one in `PROJECT.md`. Qsymb's optimizer alternates bounded equality saturation, using concrete rules, with symbolic rewrites chosen at random. A learned policy that picks which symbolic rule to try should reach the same circuits faster, or better circuits in the same time. Qsymb's authors name this as future work in their Section 8.
+
+The goal is to train a GNN policy over the circuit graph and plug it into Qsymb's optimizer. Simulated annealing's acceptance test stays as it is. The policy is compared against Qsymb's uniform random choice on the IBM-Eagle and Nam gate sets.
+
+### What the released Qsymb code actually does
+
+From `github.com/VeriGu/QSymb` (JDK 17, Maven, `egglog-experimental` binary, Python 3.10):
+
+- Rule choice happens in `SymbolicOptimizer/src/main/java/SymbolicThread.java`, in `run()`:
+  - `idx = rand.nextInt(total)` samples rules without replacement, up to a budget of `SYMB_COVERAGE = 0.20` of the rule set, and stops at the first rule that matches.
+  - `applySAaccept` performs the annealing acceptance.
+  - This is the hook point.
+- The thread is spawned from `Optimizer.optimize_SA` (`Optimizer.java`, around line 2589) after each egglog burst. It runs as a daemon thread, which differs from the paper's sequential Algorithm 3.
+- Each match candidate is checked with a Qiskit equivalence subprocess (`checkEquivalenceWithQiskit` in `Optimizer.java`). Failed attempts are therefore expensive, and skipping rules that won't match is a direct win.
+- The acceptance rule in the code is $\min(1, e^{-T \cdot c_{\text{new}}/c_{\text{cur}}})$, which is not the paper's $e^{-\Delta c/T}$. The project keeps the code's version so the baseline stays identical.
+- `optimize.sh` selects rule files per gate set, for example:
+
+  ```
+  ibmnew: -r rules_ibmnew_q3_5.txt  -sr anchored_ibmnew_q3.txt
+  nam:    -r rules_nam_q3_5.txt     -sr anchored_nam_q3.txt
+  ```
+
+  The `ion` and `rigetti` gate sets also exist and are held back for the gate-set-conditioning stretch goal.
+- Paths are hard-coded for the artifact Docker image (`/root/...`), so the project runs inside that image (Apptainer on the cluster).
+
+## Languages, packages, frameworks
+
+| Layer | Choice | Why |
+|---|---|---|
+| Optimizer | Java 17 fork of Qsymb, built with Maven | the rule matcher and annealing loop live here |
+| E-graph | `egglog-experimental` 1.0.0, unchanged | Qsymb already drives it |
+| ML | Python 3.11, PyTorch 2.x, PyTorch Geometric | GNN layers, batching of graphs of any size |
+| Circuit I/O | `qiskit` (`qasm2` loader) | Qsymb already depends on it, and it parses the QASM states that Java logs |
+| Java ↔ Python | ZeroMQ REQ/REP (JeroMQ in Java, `pyzmq` in Python) with JSON messages | one round trip per symbolic step, with no build-time coupling |
+| Data | JSONL logs from Java, converted to Parquet with `pyarrow`/`pandas` | append-only logging, fast columnar training reads |
+| Experiment tracking | TensorBoard, local | no external service |
+| Config, environment | YAML configs plus `argparse`, managed with `uv` | simple and reproducible |
+| Tests | `pytest` for Python, JUnit (already in the fork) for Java | |
+| Compute | university cluster with Slurm: CPU arrays for data collection and evaluation, one GPU for training | parallel runs over circuits and seeds |
+
+## Java changes (fork, kept as a git submodule)
+
+Built on branch `learned-policy` of `github.com/Axelph237/QSymb-Learned`. The log format is fixed by the JSON Schemas in `schemas/` (see `schemas/README.md`).
+
+1. `policy/RuleProposer.java`: `start(circuit, ruleCount, rand)` returns a lazy stream of rule indices. A `BY_NAME` registry maps `-policy` values to proposers. `SymbolicThread` keeps the budget and the repeat check.
+2. `policy/UniformProposer.java`: makes the same `Random` calls as the original loop, so a fixed seed gives the same attempt order. `UniformProposerParityTest` proves this against a copy of the original loop.
+3. `RemotePolicy` (to do): asks the Python server for an order and falls back to `UniformProposer` on timeout.
+4. `trajectory/`: `TrajectoryLog` and `FileTrajectoryLog` write `run.json`, `rules.json`, `states.jsonl`, `bursts.jsonl` from the main thread and `attempts.jsonl` from the symbolic thread. A disabled log is used when `-log-dir` is absent. `rules.json` comes from the exact rule lists the symbolic thread samples, so `rule_id` always resolves.
+5. CLI flags on `Optimizer.main`: `-policy` (only `uniform` so far) and `-log-dir`, both SA mode only.
+6. `-log-dir` needs an input with exactly one register named `q`. 14 of the 270 benchmark files have other register names; normalize them before data collection.
+
+## GNN design, layer by layer
+
+The model has three parts. A circuit encoder embeds the current circuit. A rule encoder embeds each symbolic rule. A scorer combines them into one score per rule. The hidden size is $d = 128$ throughout.
+
+**Input graph.**
+- **Nodes:** gates.
+- **Edges:** each gate links to the next gate on the same qubit, plus reverse edges carrying a direction flag.
+- **Global node:** a virtual node connected to every gate.
+
+**Node features.**
+- gate-type id
+- arity
+- $\sin\theta$ and $\cos\theta$ for each angle
+- a flag for "$\theta$ is a multiple of $\pi/4$"
+- normalized layer index $\ell / \text{depth}$
+- a flag for "touched by the last rewrite"
+
+**Edge features:** the operand ports at each end (control, target, or single) and the direction.
+
+### Circuit encoder
+
+| # | Layer | Output |
+|---|---|---|
+| 1 | Gate embedding: `Embedding(n_gate_types, d)` + `Linear(angle/position feats -> d)`, then sum | $h_i^{(0)} \in \mathbb{R}^d$ |
+| 2 | Edge embedding: `Embedding(port pairs x direction, d)` | $e_{ij} \in \mathbb{R}^d$ |
+| 3 | Virtual node init: learned vector | $v^{(0)} \in \mathbb{R}^d$ |
+| 4–7 | $L = 4$ blocks, each with: (a) `GINEConv` with an edge-aware MLP $d \to 2d \to d$; (b) residual, `LayerNorm`, dropout $0.1$; (c) virtual-node update $v \leftarrow \text{MLP}(v + \text{mean}_i h_i)$; (d) broadcast $h_i \leftarrow h_i + W v$ | $h_i^{(L)}$, $v^{(L)}$ |
+| 8 | Readout: $g = \text{MLP}([\text{mean}_i h_i;\ \max_i h_i;\ v^{(L)}])$ | $g \in \mathbb{R}^d$ |
+
+The four message-passing layers capture local structure, and the virtual node gives every gate a whole-circuit summary after one hop. Depth stays shallow to avoid over-smoothing.
+
+### Rule encoder
+
+The rule encoder shares layers 1 and 2 with the circuit encoder.
+
+| # | Layer | Output |
+|---|---|---|
+| 9 | Encode the LHS and RHS as small graphs, with $S$ as a special node type, using 2 `GINEConv` layers | node vectors |
+| 10 | Pool each side, then concatenate $[\text{LHS};\ \text{RHS};\ \text{feats}]$, where feats are the gate counts of $L$ and $R$, the anchor length, and $\Delta$size; apply an MLP | $r_j \in \mathbb{R}^d$ |
+
+The rule vectors are recomputed for each batch, which is cheap because rule graphs are tiny. This also keeps the model working when the rule set changes, as gate-set conditioning will require.
+
+### Scorer
+
+| # | Layer | Output |
+|---|---|---|
+| 11 | Rule-to-gate cross-attention: $a_{ji} = \text{softmax}_i\big((W_q r_j)^\top W_k h_i / \sqrt{d}\big)$, then $c_j = \sum_i a_{ji} W_v h_i$, using 4 heads | $c_j$: where in the circuit rule $j$ could fire |
+| 12 | Shared trunk: $z_j = \text{MLP}([g;\ r_j;\ c_j;\ g \odot r_j])$ | $z_j$ |
+| 13a | Match head: `Linear(d -> 1)` | logit of $P(\text{match}_j)$ |
+| 13b | Gain head: `Linear(d -> 1)` | predicted $-\Delta\text{cost}_j$ given a match |
+
+The policy score is
+
+$$s_j = \log \sigma(\text{match}_j) + \beta \cdot \text{gain}_j$$
+
+and the next rule is sampled from
+
+$$\pi = (1-\varepsilon)\,\text{softmax}(s/\tau) + \varepsilon \cdot \text{uniform}$$
+
+with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$ this is exactly the baseline.
+
+**Cost per step:** one encoder pass, linear in the number of edges, plus attention costing $O(R \cdot N)$ for $R$ rules and $N$ gates. The server makes one call per symbolic step and returns a full ranking.
+
+## Training loop
+
+**Data splits.** Split Qsymb's 135 benchmarks by circuit family (for example, every `gf2^n_mult` in the same split) into 70/15/15 train, validation, and test. Add training circuits made from random windows of training benchmarks and random circuits in the gate set.
+
+**Stage 0: collect data under the uniform policy.**
+- Run the instrumented Qsymb on the training circuits with `UniformPolicy`, using many seeds and a 10-minute budget, as a Slurm array.
+- Densify the labels: for a sample of logged states, try every rule offline and record whether each matched and its $\Delta$cost. The uniform runs alone only label the rules they happened to try.
+
+**Stage 1: supervised training (contextual bandit).**
+
+```
+for epoch in 1..E:
+  for batch in loader(train_states):          # PyG Batch of circuits + their labeled (rule, outcome) pairs
+    g, h, v = circuit_encoder(batch.graph)    # once per state
+    r = rule_encoder(rule_graphs)             # all rules in the gate set
+    m_logit, gain = scorer(g, h, r[batch.rule_ids])
+    loss = BCE(m_logit, batch.matched)
+         + λ * Huber(gain[matched], -batch.delta_cost[matched])
+    loss.backward(); clip_grad_norm(1.0); AdamW.step()   # lr 3e-4, wd 1e-2, cosine schedule
+  validate: match AUROC; recall@k of improving rules; NDCG of the ranking
+  checkpoint on best validation recall@k
+```
+
+**Stage 2: iterate on the policy's own data.**
+1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
+2. Relabel the new states, add them to the dataset, and retrain.
+3. Repeat 2 or 3 rounds.
+
+This corrects distribution shift without the complexity of full reinforcement learning. PPO with an entropy bonus, with reward equal to the cost reduction per step under a fixed time budget, is a stretch goal.
+
+**Stretch goal: gate-set conditioning.** Train on IBM-Eagle and Nam together, feeding the gate set to the model through the rule encoder and gate-type features, and evaluate zero-shot on `ion` or `rigetti`.
+
+## Project file layout
+
+```
+final_proj/
+├── PROJECT.md                 # rewritten for this project
+├── OVERVIEW.md  DIRECTIONS.md  references/
+├── third_party/qsymb/         # git submodule: our fork of VeriGu/QSymb
+│   └── SymbolicOptimizer/src/main/java/
+│       ├── policy/{RuleProposer,UniformProposer,RemoteProposer}.java
+│       ├── trajectory/{TrajectoryLog,FileTrajectoryLog,AttemptOutcome}.java
+│       └── SymbolicThread.java  Optimizer.java     # small edits
+├── pyproject.toml  uv.lock
+├── src/qpolicy/
+│   ├── data/      qasm_graph.py  rules.py  dataset.py  splits.py  densify.py
+│   ├── model/     embeddings.py  circuit_gnn.py  rule_encoder.py  scorer.py  policy.py
+│   ├── train/     train_supervised.py  iterate.py
+│   ├── serve/     server.py                       # ZeroMQ inference server
+│   ├── run/       qsymb.py                        # launches Java runs (collect / eval)
+│   └── eval/      run_eval.py  metrics.py  plots.py
+├── configs/       model.yaml  train.yaml  collect.yaml  eval.yaml
+├── schemas/       JSON Schemas for the run logs (the Java/Python contract)
+├── scripts/slurm/ 00_pull_image … 03_smoke_baseline (done); collect, densify, train, eval (to do)
+├── tests/         test_qasm_graph.py  test_model.py  test_server.py  test_rules.py
+└── data/ runs/    # gitignored: logs, parquet datasets, checkpoints, TensorBoard
+```
+
+## Milestones
+
+1. Build the fork in the container and reproduce the uniform baseline on 5 small benchmarks, matching `paper_results/qsymb_ibmnew_results.csv` within noise.
+2. Add `RuleProposer` and `UniformProposer` with no behavior change (this is the parity check), then add the trajectory log. Done, except running it on a live SA job in the container.
+3. Write the Python data pipeline (`qasm_graph`, `rules`, `dataset`) and its tests.
+4. Build the model and Stage 1 training on IBM-Eagle.
+5. Add `server.py` and `RemotePolicy`, then run an end-to-end smoke test.
+6. Run Stage 2 iterations, then the full evaluation on IBM-Eagle and Nam.
+7. Stretch goals: gate-set conditioning, PPO.
+
+## Verification
+
+- **Unit tests:**
+  - QASM to graph conversion preserves gate count and wire order.
+  - The model's output is unchanged when the input node order is permuted.
+  - Rule JSON loads correctly for every gate set.
+  - The server round trip works.
+- **Parity:** with `-policy uniform` and a fixed seed, the fork's output matches the unmodified build's.
+- **Soundness:** every final circuit passes Qsymb's `qiskit_equivalence_checker.py` against its input.
+- **End-to-end smoke test:**
+  - Train on one small circuit family for a few minutes.
+  - Start `server.py`, then run `Optimizer -policy remote` on `tof_3` for 60 s.
+  - Confirm that the logs show policy calls and that the output passes the equivalence check.
+- **Evaluation:** run the test split with 3 seeds at 10-minute and 60-minute budgets, policy versus uniform, and report:
+  - 2-qubit-gate count at fixed times
+  - time to reach the uniform policy's 60-minute result
+  - symbolic attempts per successful application
+  - server latency per call

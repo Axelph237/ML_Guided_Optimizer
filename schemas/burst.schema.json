@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "burst.schema.json",
+  "title": "One egglog saturation burst",
+  "type": "object",
+  "required": ["step", "cost_in", "cost_out", "timed_out", "wall_ms"],
+  "additionalProperties": false,
+  "properties": {
+    "step": {"type": "integer", "minimum": 0},
+    "cost_in": {"type": "integer", "minimum": 0},
+    "cost_out": {"type": "integer", "minimum": 0},
+    "timed_out": {"type": "boolean"},
+    "wall_ms": {"type": "integer", "minimum": 0}
+  }
+}
