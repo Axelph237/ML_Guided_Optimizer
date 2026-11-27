@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "labels.schema.json",
   "title": "Offline labels for one logged state (one labels.jsonl line, written by Densify)",
-  "description": "A gain labeling (Densify -gain) has depth, chunk_seed and base, and a burst on every matched rule. A match labeling has none of them.",
+  "description": "A gain labeling (Densify -gain) has depth, chunk_seed and base, and a burst on every matched rule. A rollout labeling (Densify -rollouts) has rollouts, and a rollout on every match the optimizer would accept, meaning cost_after is at most the state's cost. A match labeling has none of them.",
   "type": "object",
   "required": ["state_hash", "step", "rules"],
   "dependentRequired": {"base": ["depth", "chunk_seed"], "depth": ["base", "chunk_seed"], "chunk_seed": ["base", "depth"]},
@@ -18,6 +18,19 @@
         "wall_ms": {"type": "integer", "minimum": 0}
       }
     },
+    "rollout": {
+      "type": "object",
+      "required": ["costs", "wall_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "costs": {
+          "type": "array", "minItems": 1,
+          "items": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 0}},
+          "description": "costs[i][h]: best cost after SA iteration h + 1 of the rollout with seeds[i]"
+        },
+        "wall_ms": {"type": "integer", "minimum": 0, "description": "time for all of this arm's rollouts"}
+      }
+    },
     "rule": {
       "type": "object",
       "required": ["rule_id", "outcome", "wall_ms"],
@@ -27,11 +40,12 @@
         "outcome": {"enum": ["skipped_gates", "no_match", "matched"]},
         "wall_ms": {"type": "integer", "minimum": 0, "description": "time to match, excluding the burst"},
         "cost_after": {"type": "integer", "minimum": 0, "description": "cost of the rewritten circuit before the burst"},
-        "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit, in a gain labeling"}
+        "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit, in a gain labeling"},
+        "rollout": {"$ref": "#/$defs/rollout", "description": "the rollouts that start from the rewritten circuit, in a rollout labeling"}
       },
       "if": {"properties": {"outcome": {"const": "matched"}}},
       "then": {"required": ["cost_after"]},
-      "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}]}}
+      "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}, {"required": ["rollout"]}]}}
     }
   },
   "properties": {
@@ -40,9 +54,27 @@
     "depth": {"type": "integer", "minimum": 1, "description": "opt1 depth of every burst on this line: the depth the run used for the burst after step"},
     "chunk_seed": {"type": "integer", "description": "seeds the chunk window of every burst on this line, so all of them see the same window"},
     "base": {"$ref": "#/$defs/burst", "description": "the burst run on the state itself"},
+    "rollouts": {
+      "type": "object",
+      "required": ["horizon", "seeds", "base"],
+      "additionalProperties": false,
+      "properties": {
+        "horizon": {"type": "integer", "minimum": 1, "description": "SA iterations per rollout"},
+        "seeds": {"type": "array", "minItems": 1, "items": {"type": "integer"}, "description": "one rollout per seed in every arm; arms share seeds"},
+        "base": {"$ref": "#/$defs/rollout", "description": "the rollouts that start from the state with no symbolic move"}
+      }
+    },
     "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}, "description": "one entry per rule, in rule_id order"}
   },
-  "if": {"required": ["base"]},
-  "then": {"properties": {"rules": {"items": {"if": {"properties": {"outcome": {"const": "matched"}}}, "then": {"required": ["burst"]}}}}},
-  "else": {"properties": {"rules": {"items": {"not": {"required": ["burst"]}}}}}
+  "allOf": [
+    {
+      "if": {"required": ["base"]},
+      "then": {"properties": {"rules": {"items": {"if": {"properties": {"outcome": {"const": "matched"}}}, "then": {"required": ["burst"]}}}}},
+      "else": {"properties": {"rules": {"items": {"not": {"required": ["burst"]}}}}}
+    },
+    {
+      "if": {"not": {"required": ["rollouts"]}},
+      "then": {"properties": {"rules": {"items": {"not": {"required": ["rollout"]}}}}}
+    }
+  ]
 }

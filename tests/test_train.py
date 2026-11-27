@@ -26,7 +26,7 @@ def test_training_writes_a_checkpoint_that_reloads(tmp_path: Path):
     built = build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS})], {"tof_3": Split.TRAIN})
     examples = built.examples[Split.TRAIN]
     path = tmp_path / "ds.pt"
-    save(LabeledDataset(built.rules, {Split.TRAIN: examples, Split.VAL: examples, Split.TEST: []}), path)
+    save(LabeledDataset(built.rules, {Split.TRAIN: examples, Split.VAL: examples, Split.TEST: []}, built.gain_source), path)
 
     out = tmp_path / "run"
     best = train(path, out, TrainConfig(epochs=2, batch_size=2, dim=16), torch.device("cpu"))

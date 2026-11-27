@@ -113,5 +113,20 @@ This file records each project decision, why it was made, and who made it. New d
 53. **Stage 1 trains on the local CPU** (Nov 27). One step on 16 states took 0.13 s, so 40 epochs take about 8 minutes. RCC has no Python environment yet, and queueing and syncing would cost more than the run. Larger runs, sweeps, and Stage 2 move to an RCC GPU. Independent, explained to the user. Current.
 54. **Training script interface** (Nov 27). Command-line flags generated from a `TrainConfig` dataclass, with no YAML. One `metrics.jsonl` line per epoch instead of TensorBoard. The checkpoint stores the rule keys so a server can check its rule set. Independent. Current.
 55. **Select checkpoints with the deployed sampler** (Nov 27). The best checkpoint maximizes validation mean gain per thread under the sampler the policy will run with ($\tau = 1$, $\varepsilon = 0.1$, $\beta = 1$). Greedy results are reported too. Independent. Current.
-56. **Offline labels leave little room for a contextual policy** (Nov 27). The first run did not beat match rate plus gain, and at $\beta = 10$ that baseline is within 0.03 of the oracle. An offline win is therefore not the project's evidence. This is a finding, not a decision yet: the next step is the user's to choose. Independent. Open.
+56. **Offline labels leave little room for a contextual policy** (Nov 27). The first run did not beat match rate plus gain, and at $\beta = 10$ that baseline is within 0.03 of the oracle. An offline win is therefore not the project's evidence. Independent. The user chose the next step in 57.
+
+## Lookahead labels
+
+57. **Label gain with multi-iteration rollouts** (Nov 27). The user chose better labels over tuning or an online test: "the whole point of the GNN will be to create a prophet that can foresee what decisions might lead to a better outcome down the line." The user also said the RCC budget allows an expensive campaign. With user. Current.
+58. **Rollouts run the real optimizer loop** (Nov 27). `optimize_SA` takes an `SAControl`. `SAControl.normal()` reproduces an ordinary run. `SAControl.rollout()` starts from a logged state with the run's step count and depth schedule, applies an optional first symbolic move, joins the symbolic thread so the result depends only on the seed, stops after $H$ iterations, and reports the best cost after each one. Reusing the loop keeps dequeue, long rules, ILP, and bursts identical to a real run. Independent. Current.
+59. **How a rollout label is defined** (Nov 27).
+    - Every arm is compared with the no-move arm.
+    - All arms share the same seeds, so they differ only in the first move.
+    - Labels keep the best cost after every iteration, so any horizon up to $H$ can be the target.
+    - A match the optimizer would reject has gain 0 and gets no rollout, because a rejected move returns the state unchanged.
+    - Long rules are rebuilt in Java exactly as `optimize.sh` builds its `-lr` file, and a test checks this against the shell loop's output.
+
+    Independent. Current.
+60. **Rollout campaign defaults** (Nov 27). $H = 10$ iterations, $N = 4$ seeds, and 4 states per run. Each state is one Java process, chosen from a shard of the run's state hashes, so resuming never duplicates work. Tasks run 5 processes on 10 CPUs and 96 GB for up to 12 hours. These defaults are a guess until the smoke campaign measures cost. Independent. Current.
+61. **Close each run's egglog process** (Nov 27). `optimize_SA` now stops its egglog process when it returns, because rollouts call it many times in one JVM. This also runs at the end of a normal run, so job 04 must be rerun to confirm a normal run still matches the paper. Independent. Current.
 

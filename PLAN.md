@@ -125,6 +125,7 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 **Stage 0: collect data under the uniform policy.**
 - Run the instrumented Qsymb on the training circuits with `UniformProposer`, using several seeds (`-seed`) and a 10-minute budget, as a Slurm array (`scripts/slurm/05_collect.sh`).
 - Densify the labels (`Densify -gain` in the fork, `scripts/slurm/06_densify.sh`). For a sample of logged states with at most 5000 gates, try every rule offline and record whether it matches. For each rule that matches, run the burst the optimizer would run next, on the rewritten circuit and on the state itself, with the same `opt1` depth and chunk window. A rule's gain is the difference between the two burst results. The uniform runs alone only label the rules they happened to try, and they cannot measure gain (see below). Labels follow `schemas/labels.schema.json`. Without `-gain`, `Densify` records matches only.
+- Rollout labels (`Densify -rollouts N -horizon H`, `scripts/slurm/07_rollouts.sh`) measure what a move leads to over many iterations instead of one burst. From a logged state, `Densify` continues the optimizer itself (`optimize_SA` under an `SAControl`) for $H$ iterations: dequeue, long rules, burst, and a uniform symbolic move, with the depth schedule and step count where the run left them. It does this once per seed with no symbolic move, and once per seed after each match the optimizer would accept. Every arm uses the same seeds, so arms differ only in the first move. A rule's rollout gain at horizon $h$ is the drop in best cost after $h$ iterations, averaged over seeds. A rejected match (cost after the move above the state's cost) leaves the state unchanged, so its gain is 0 without a rollout. The symbolic thread runs synchronously inside a rollout, so a rollout depends only on its seed.
 
 **What the first live logs showed.** A 10-minute run on 5 small circuits (job `04`) logged 28,121 attempts. About 99% were `no_match` or `skipped_gates`, every match was accepted, and only about 25% of symbolic threads found any move before using up their 20% budget. All symbolic attempts together took 4 to 11% of the run's wall time, and they overlap with egglog. So the policy's lever is the share of threads that find a move and the value of the move chosen, not CPU time saved.
 
@@ -176,6 +177,8 @@ for epoch in 1..E:
 
 With single-burst gain labels, a context-free policy is within 0.03 gain per thread of the oracle. The offline labels leave the GNN almost no room to win, so an offline win cannot be the project's evidence. The next steps are an online comparison of uniform and the context-free policy inside Qsymb, and gain labels that look further ahead than one burst.
 
+**Labels that look ahead.** The policy should learn which move leads somewhere better later, not which move pays off in the next burst. So the next labels are rollout labels, starting with $H = 10$ iterations and $N = 4$ seeds. A smoke campaign measures their cost and noise before the full campaign is sized. Stage 1 then trains its gain head on the rollout gain at horizon $H$ (`python -m qpolicy.data.dataset --horizon`), and the offline replay scores policies by that gain.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.
@@ -207,7 +210,7 @@ final_proj/
 │   └── eval/      baselines.py  offline.py  run_eval.py  plots.py
 ├── configs/       model.yaml  train.yaml  collect.yaml  eval.yaml
 ├── schemas/       JSON Schemas for the run logs (the Java/Python contract)
-├── scripts/slurm/ 00_pull_image … 06_densify (written); train, eval (to do)
+├── scripts/slurm/ 00_pull_image … 07_rollouts (written); train, eval (to do)
 ├── tests/         test_qasm_graph.py  test_model.py  test_server.py  test_rules.py
 └── data/ runs/    # gitignored: logs, parquet datasets, checkpoints, TensorBoard
 ```

@@ -356,11 +356,29 @@ class RuleMiss:
 
 
 @dataclass(frozen=True)
+class RolloutArm:
+    costs: tuple[tuple[int, ...], ...]
+    """`costs[i][h]`: best cost after SA iteration `h + 1` of the rollout with the labeling's `i`-th seed."""
+    wall_ms: int
+
+
+@dataclass(frozen=True)
+class Rollouts:
+    """The rollouts of a rollout labeling that start from the state with no symbolic move."""
+
+    horizon: int
+    seeds: tuple[int, ...]
+    base: RolloutArm
+
+
+@dataclass(frozen=True)
 class RuleHit:
     cost_after: int
     burst: BurstOutcome | None
     """Set exactly when the state's labels have a base burst."""
     wall_ms: int
+    rollout: RolloutArm | None = None
+    """In a rollout labeling, set exactly when the optimizer would accept the move (`cost_after` at most the state's cost)."""
 
 
 @dataclass(frozen=True)
@@ -379,6 +397,7 @@ class StateLabels:
     state: State
     base: BaseBurst | None
     rules: tuple[RuleMiss | RuleHit, ...]
+    rollouts: Rollouts | None = None
 
     def gain(self, rule_id: RuleId) -> int | None:
         """How many fewer cost units the burst leaves after applying the rule than without it.
@@ -392,9 +411,34 @@ class StateLabels:
             return None
         return self.base.burst.cost_out - label.burst.cost_out
 
+    def rollout_gain(self, rule_id: RuleId, horizon: int | None = None) -> float | None:
+        """How much lower the best cost is after `horizon` SA iterations (default the full horizon) when the rollouts
+        start with the rule's move instead of no move, averaged over seeds.
+
+        0 for a match the optimizer would reject, because a rejected move leaves the state unchanged. None without
+        rollouts, or when the rule did not match.
+        """
+        label = self.rules[rule_id]
+        if self.rollouts is None or not isinstance(label, RuleHit):
+            return None
+        if label.rollout is None:
+            return 0.0
+        h = (horizon or self.rollouts.horizon) - 1
+        if not 0 <= h < self.rollouts.horizon:
+            raise ValueError(f"horizon {horizon} is outside 1..{self.rollouts.horizon}")
+        base = self.rollouts.base.costs
+        return sum(b[h] - a[h] for b, a in zip(base, label.rollout.costs)) / len(base)
+
 
 def _burst_outcome(r: dict[str, Any]) -> BurstOutcome:
     return BurstOutcome(r["cost_out"], r["timed_out"], r["wall_ms"])
+
+
+def _rollout_arm(r: dict[str, Any], seeds: int, horizon: int, path: Path, line: int, where: str) -> RolloutArm:
+    costs = tuple(tuple(row) for row in r["costs"])
+    if len(costs) != seeds or any(len(row) != horizon for row in costs):
+        raise RunDirError(path, line, f"{where}.costs is not {seeds} seeds by {horizon} iterations")
+    return RolloutArm(costs, r["wall_ms"])
 
 
 def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
@@ -418,17 +462,33 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
         seen.add(h)
         if len(r["rules"]) != num_rules:
             raise RunDirError(path, lineno, f"{len(r['rules'])} rule labels, run has {num_rules} rules")
+        rollouts = None
+        if "rollouts" in r:
+            ro = r["rollouts"]
+            n, horizon = len(ro["seeds"]), ro["horizon"]
+            rollouts = Rollouts(horizon, tuple(ro["seeds"]), _rollout_arm(ro["base"], n, horizon, path, lineno, "rollouts.base"))
         rules: list[RuleMiss | RuleHit] = []
         for index, rule in enumerate(r["rules"]):
             if rule["rule_id"] != index:
                 raise RunDirError(path, lineno, f"rules[{index}].rule_id is {rule['rule_id']}, expected {index}")
             outcome = MatchOutcome(rule["outcome"])
-            rules.append(
-                RuleHit(rule["cost_after"], _burst_outcome(rule["burst"]) if "burst" in rule else None, rule["wall_ms"])
-                if outcome is MatchOutcome.MATCHED else RuleMiss(outcome, rule["wall_ms"])
-            )
+            if outcome is not MatchOutcome.MATCHED:
+                rules.append(RuleMiss(outcome, rule["wall_ms"]))
+                continue
+            arm = None
+            if rollouts is not None:
+                accepted = rule["cost_after"] <= state.cost
+                if accepted != ("rollout" in rule):
+                    raise RunDirError(path, lineno, f"rules[{index}] has cost_after {rule['cost_after']} against state cost "
+                                      f"{state.cost}, so it should {'' if accepted else 'not '}have a rollout")
+                if accepted:
+                    arm = _rollout_arm(rule["rollout"], len(rollouts.seeds), rollouts.horizon, path, lineno, f"rules[{index}].rollout")
+            burst = _burst_outcome(rule["burst"]) if "burst" in rule else None
+            rules.append(RuleHit(rule["cost_after"], burst, rule["wall_ms"], arm))
         base = BaseBurst(r["depth"], r["chunk_seed"], _burst_outcome(r["base"])) if "base" in r else None
-        if out and (base is None) != (out[0].base is None):
-            raise RunDirError(path, lineno, "mixes gain and match labelings; label a run one way")
-        out.append(StateLabels(state, base, tuple(rules)))
+        if out and ((base is None) != (out[0].base is None) or (rollouts is None) != (out[0].rollouts is None)):
+            raise RunDirError(path, lineno, "mixes labeling modes; label a run one way")
+        if out and rollouts is not None and rollouts.horizon != out[0].rollouts.horizon:
+            raise RunDirError(path, lineno, f"rollout horizon {rollouts.horizon} differs from the file's first line")
+        out.append(StateLabels(state, base, tuple(rules), rollouts))
     return tuple(out)
