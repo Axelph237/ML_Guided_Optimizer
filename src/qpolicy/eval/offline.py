@@ -55,6 +55,20 @@ def simulate(order: Tensor, targets: Targets, budget: int) -> ThreadOutcomes:
     return ThreadOutcomes(found, torch.where(found, first + 1, budget), gain)
 
 
+def auroc(score: Tensor, label: Tensor) -> float:
+    """Probability that a random positive outscores a random negative, ties counting half."""
+    s, y = score.flatten().double(), label.flatten().bool()
+    pos, neg = int(y.sum()), int((~y).sum())
+    if pos == 0 or neg == 0:
+        return float("nan")
+    order = s.argsort()
+    _, inverse, counts = torch.unique_consecutive(s[order], return_inverse=True, return_counts=True)
+    mean_rank = counts.cumsum(0).double() - (counts.double() - 1) / 2
+    ranks = torch.empty_like(s)
+    ranks[order] = mean_rank[inverse]
+    return ((ranks[y].sum() - pos * (pos + 1) / 2) / (pos * neg)).item()
+
+
 @dataclass(frozen=True)
 class PolicyReport:
     found: float

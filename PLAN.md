@@ -37,10 +37,10 @@ From `github.com/VeriGu/QSymb` (JDK 17, Maven, `egglog-experimental` binary, Pyt
 | Circuit I/O | `qiskit` (`qasm2` loader) | Qsymb already depends on it, and it parses the QASM states that Java logs |
 | Java ↔ Python | ZeroMQ REQ/REP (JeroMQ in Java, `pyzmq` in Python) with JSON messages | one round trip per symbolic step, with no build-time coupling |
 | Data | JSONL logs from Java, converted to Parquet with `pyarrow`/`pandas` | append-only logging, fast columnar training reads |
-| Experiment tracking | TensorBoard, local | no external service |
+| Experiment tracking | `metrics.jsonl` per training run (TensorBoard not used yet) | no external service |
 | Config, environment | YAML configs plus `argparse`, managed with `uv` | simple and reproducible |
 | Tests | `pytest` for Python, JUnit (already in the fork) for Java | |
-| Compute | university cluster with Slurm: CPU arrays for data collection and evaluation, one GPU for training | parallel runs over circuits and seeds |
+| Compute | university cluster with Slurm: CPU arrays for data collection and evaluation. Stage 1 trains on a laptop CPU at the current data size; larger runs move to an RCC GPU | parallel runs over circuits and seeds |
 
 ## Java changes (fork, kept as a git submodule)
 
@@ -168,6 +168,14 @@ for epoch in 1..E:
   checkpoint on best validation mean gain per thread
 ```
 
+**What the first Stage 1 run showed.** `qpolicy.train.train_supervised` trained on the 1,328 training states for 40 epochs on a laptop CPU (11 s per epoch). The best checkpoint (epoch 9) on the 275 validation states:
+- Match AUROC 0.982, the same as the context-free match rate. The GNN's match head adds nothing yet.
+- Its gain head separates positive-gain matches better than per-rule mean gain does (AUROC 0.903 against 0.849).
+- Mean gain per thread 0.162 sampled and 0.238 greedy, against 0.146 and 0.297 for match rate plus gain. The 95% bootstrap intervals over states overlap, and they are optimistic because states cluster in 19 circuits.
+- The default $\beta = 1$ underweights gain for every policy. At $\beta = 10$, chosen on validation and so optimistic, match rate plus gain reaches 0.418 greedy against the oracle's 0.444, and the GNN reaches 0.321.
+
+With single-burst gain labels, a context-free policy is within 0.03 gain per thread of the oracle. The offline labels leave the GNN almost no room to win, so an offline win cannot be the project's evidence. The next steps are an online comparison of uniform and the context-free policy inside Qsymb, and gain labels that look further ahead than one burst.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.
@@ -209,7 +217,7 @@ final_proj/
 1. Done. Reproduce the uniform baseline on 5 small benchmarks on RCC. All 5 matched the paper's two-qubit-gate counts exactly (job `03`).
 2. Done. Add `RuleProposer`, `UniformProposer`, and the trajectory log, then run them live. Job `04` produced 5 valid run logs.
 3. Nearly done. Python data pipeline: schema loader, circuit and rule graphs, register normalization, family splits, the labels loader, and `dataset.py` are done. Collection campaign `c1` and densify campaign `m1` are done. Next is a collection and densify campaign on the validation circuits.
-4. Build the model and Stage 1 training on IBM-Eagle.
+4. In progress. Model, baselines, offline replay, and the Stage 1 training script are done. The first run does not beat the context-free baseline (see above).
 5. Add `server.py` and `RemotePolicy`, then run an end-to-end smoke test.
 6. Run Stage 2 iterations, then the full evaluation on IBM-Eagle and Nam.
 7. Stretch goals: gate-set conditioning, PPO.

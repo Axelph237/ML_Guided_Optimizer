@@ -62,3 +62,11 @@ def test_evaluate_is_seeded():
     a = evaluate(torch.zeros(5), t, SamplingConfig(epsilon=1.0), seed=3)
     b = evaluate(torch.zeros(5), t, SamplingConfig(epsilon=1.0), seed=3)
     assert a == b
+
+
+def test_auroc_counts_ties_as_half():
+    from qpolicy.eval.offline import auroc
+    assert auroc(torch.tensor([0.1, 0.9, 0.8, 0.2]), torch.tensor([0, 1, 1, 0])) == 1.0
+    assert auroc(torch.tensor([0.9, 0.1]), torch.tensor([0, 1])) == 0.0
+    assert auroc(torch.tensor([0.5, 0.5, 0.5]), torch.tensor([1, 0, 0])) == 0.5
+    assert auroc(torch.tensor([0.3, 0.7, 0.7, 0.1]), torch.tensor([1, 1, 0, 0])) == 0.625
