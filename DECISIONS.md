@@ -1,0 +1,106 @@
+# Decisions
+
+This file records each project decision, why it was made, and who made it. New decisions are added at the end of the matching section.
+
+**Who** takes one of three values:
+
+- **Independent**: the assistant chose without input from the user on that choice. Choices inside an approved plan count as independent: the user approved the whole plan, not each item.
+- **With user**: the user asked, picked an option, corrected the assistant, or the two worked it out together.
+- **User directive**: the user stated it as a requirement.
+
+**Status** is either current or superseded, and a superseded decision names the decision that replaced it. Dates are UTC. Sources are the two project chat logs (November 17, and November 19 to 27, 2026), extracted by a separate agent and checked against the assistant's own record of the session.
+
+## Reading and directions
+
+1. **References named after their titles** (Nov 17). The PDFs in `references/` were renamed to snake_case versions of the paper titles. User directive. Superseded by 9.
+2. **`OVERVIEW.md` with a citation graph** (Nov 17). It has a Mermaid graph (a solid arrow means "builds on or uses", a dotted arrow means "cites only"), an edge table, and a section per paper. User directive. The assistant chose the format and the arrow styles. Current.
+3. **Reading order** (Nov 17). Each paper comes after every paper it cites. In a tie, egglog goes before QUESO so that QUESO sits next to Quasar. Independent. Superseded by 7 and 8.
+4. **Quartz file name** (Nov 17). The name leaves out "(Extended Version)" so that it is exactly the snake_case title. Independent. Current.
+5. **Adversarial review of `OVERVIEW.md`** (Nov 17). Three reviewers on different models checked the document against the PDFs, using a rubric that checks claims against the sources. Fable had no credits, so the review ran on Opus and Sonnet. The assistant verified the findings before applying them. Independent. The user asked for a reviewer but not for this setup. Current.
+6. **Mechanism table and pipeline diagram** (Nov 19). These show which papers use e-graphs, SMT, probabilistic checks, ILP or PB solvers, other search, or rule synthesis. User directive. The assistant chose the columns and colors. Current.
+7. **Remove AI-artifact passages from `OVERVIEW.md`** (Nov 19). The reading-order section, the rename note, and the edge-count lines were removed. One sentence explaining the arrows stays. User directive. The assistant kept the arrow sentence. Current.
+8. **Add GUOQ as paper 6** (Nov 19). It sits between QUESO and Quasar, using the arXiv v1 copy from Zotero. A "Unitary resynthesis" column was added. User directive. The assistant chose the placement from the citation rule. Current.
+9. **`<TOOL>_<title>` file names** (Nov 19). Each reference starts with its tool name in capitals. User directive. Current.
+10. **Background on the reference graph** (Nov 19). The graph is wrapped in a styled outer subgraph, because theme backgrounds render unreliably. User directive. The assistant chose the method. Current.
+11. **The saturate-then-resynthesize direction in `DIRECTIONS.md`** (Nov 19). Only the stronger version of the pipeline was kept. The assistant corrected two points: BQSKit is approximate, not exact, and a one-way pipeline brings back phase ordering. With user. Current.
+12. **Three neural-network directions** (Nov 19). They are learned proposals for Qsymb, learned warm starts for Quasar, and distilling saturation into a policy. With user. Decision 16 picks the first one as the project.
+13. **Gate-set-conditioned rule policy** (Nov 19). The rules have to be inputs as well as the gate set, because a fixed output layer ties the model to one rule set. With user. Current, as a stretch goal.
+14. **Gates as direct input tokens** (Nov 19). This is the default for that direction, with a separate gate-set encoder as the option to compare against. With user. Current.
+15. **One diagram per row in `DIRECTIONS.md`** (Nov 19). User directive. Current.
+
+## Project choice and plan
+
+16. **A GNN rule policy for Qsymb** (Nov 26). A small graph neural network was chosen over an LLM for speed in the inner loop, free training data, and graph-shaped input. Qsymb was chosen over Quasar because its random rule choice is an explicit decision to replace and its reward is immediate. With user. Current.
+17. **Keep the annealing acceptance test** (Nov 26). The policy replaces only the proposal step. It samples rather than taking the argmax, and it mixes in a uniform choice with weight $\varepsilon$, so $\varepsilon = 1$ is the original optimizer. A global node gives the GNN a summary of the whole circuit. With user: the user suggested the global node and keeping annealing as a source of randomness. Current.
+18. **This project replaces `PROJECT.md`** (Nov 26). The egglog and Quasar plan in `PROJECT.md` is dropped. With user. Current. `PROJECT.md` still has to be rewritten.
+19. **The released code is the baseline** (Nov 26). The project keeps the code's acceptance rule $\min(1, e^{-T c_{new}/c_{cur}})$ rather than the paper's, hooks in at `SymbolicThread.run()`, and runs inside the authors' image, because its paths are hard-coded. Independent, in the approved plan. Current.
+20. **Stack** (Nov 26). A Java 17 fork as a git submodule, built with Maven. `egglog-experimental` unchanged. Python 3.11, PyTorch, PyTorch Geometric, and Qiskit. ZeroMQ with JSON between Java and Python. TensorBoard, YAML, and uv. pytest and JUnit. Slurm. Independent, in the approved plan. Current, except for the dataset format: `dataset.py` saves a torch file, not Parquet. ZeroMQ is not built yet.
+21. **GNN architecture** (Nov 26). The hidden size is $d = 128$.
+    - Circuit encoder: 4 `GINEConv` blocks with a virtual node.
+    - Rule encoder: 2 `GINEConv` layers over the two sides of a rule.
+    - Scorer: 4-head cross-attention from rules to gates, with a match head and a gain head.
+    - Policy: score $s_j = \log\sigma(\text{match}_j) + \beta\,\text{gain}_j$, with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$.
+
+    Independent, in the approved plan. Current.
+22. **Training loop** (Nov 26).
+    - Splits: 70/15/15 by circuit family.
+    - Stage 0: collect under the uniform policy and densify the labels.
+    - Stage 1: BCE on match plus Huber loss on gain, with AdamW at lr $3 \times 10^{-4}$.
+    - Stage 2: 2 or 3 rounds of collecting with the policy and retraining.
+
+    Independent, in the approved plan. Current, with the changes in 42 and 47.
+23. **Evaluation** (Nov 26). The test split, 3 seeds, 10-minute and 60-minute budgets, policy against uniform. Plus a parity check and a soundness check. Independent, in the approved plan. Partly superseded: 38 changes the main metric and 42 adds a frequency baseline.
+24. **`PLAN.md` holds the approved plan** (Nov 26). User directive. Current, and updated as decisions change.
+
+## Working rules
+
+25. **Parallel delegates against a schema contract** (Nov 26). The Java logging and the Python model were built in parallel, against JSON Schemas in `schemas/`. User directive for the working style. The split and the contract were independent. Current.
+26. **The user supplies cluster details** (Nov 26). The user chose to provide a list of what was needed rather than pick a starting order. The user then gave the fork repository and Slurm access. With user. Current.
+27. **Report every script that uses partition names** (Nov 26). The user wants to update partitions themselves. User directive. Current.
+28. **Commit only when asked, push only on "push"** (Nov 26 onward). The assistant commits finished work and the user pushes or says "push". This was never stated as a rule. It is the practice both sides have followed. With user. Current.
+29. **Keep the user's email out of the repos** (Nov 26). Slurm mail uses `SBATCH_MAIL_USER` from `~/.bashrc` on RCC, because both repos are public. With user: the user asked for notifications and the assistant chose this method. Current.
+30. **Public remotes, PDFs not published** (Nov 26). Both repos are pushed to public GitHub. `references/` is gitignored because the PDFs are the publishers' copies. Every sbatch script uses partition `caslake` and account `mpcs56430`. With user. Current.
+31. **Never commit the fork's ANTLR files** (Nov 26). `QASM.interp`, `QASM.tokens`, and `QASMLexer.tokens` show as modified on macOS only because of file-name case collisions. Independent. Current.
+32. **RCC workflow** (Nov 26 onward). The user runs jobs and copies `runs/` back with `rsync -avz --exclude=image/`. The assistant analyzes. Jobs that build the fork wait on each other with `--dependency=afterok`, because two builds in one folder corrupt each other. `06_densify.sh` cannot be chained on a collection, because it builds its task list from logs that already exist. With user. Current.
+33. **Keep this file** (Nov 27). Record each decision with who made it. User directive. Current.
+
+## Cluster and baseline
+
+34. **Right-sized Slurm requests** (Nov 26). The worst case dropped from about 408 to about 31 CPU-hours. Apptainer's cache lives under `runs/image/cache` to protect the home quota. With user. Current, except for the memory change in 36.
+35. **Container setup** (Nov 26). Load `apptainer/1.4.1`, put the egglog binary on `PATH` inside the container, and skip `02_kick_start` because the image already ships the rule files. With user: the user gave the module list. Current.
+36. **Milestone 1 passed without a rerun** (Nov 26). Job 03 had two out-of-memory kills, but a killed check can only reject a match, and the results already matched the paper. Later jobs request 64 GB instead. With user. Current.
+37. **Job 04 and the run validator** (Nov 26). Job 04 builds the fork in the container and reruns the 5 smoke circuits with logging on. `scripts/validate_runs.py` checks the logs. Independent. Current.
+38. **Main metric: the share of threads that find a move** (Nov 26). The job 04 logs showed that failed attempts take only 4 to 11% of run time and overlap with egglog. So the policy's value lies in finding moves, not in saving CPU time. Independent. The user then said "go for it". Current.
+
+## Data
+
+39. **Benchmarks with a single register `q`** (Nov 26). A script rewrote 20 of the 270 benchmark files into `benchmarks/qsymb_benchmarks/`, and a test checks the gates are unchanged. Independent, offered to the user and approved. Current.
+40. **Family split** (Nov 26). 99 training, 20 validation, and 16 test circuits. Size variants of one family never cross splits, so the test split is below its 15% target. Independent. Current.
+41. **Collection design** (Nov 26). A `-seed` flag, because the optimizer hard-coded its seeds. The build job copies the jar into the campaign folder, so a rebuild can't change a running campaign. 5 circuits per task, 10 minutes each, 10 tasks at a time. The default is IBM-Eagle with seeds 1 and 2. Independent. Current. The split argument was added in 49.
+42. **Measure gain through the next burst, log the burst's source, add a frequency baseline** (Nov 27).
+    - c1 showed every matched move leaving the cost unchanged, so densify runs one burst on the rewritten circuit and one on the state at the same depth and chunk window. Gain is the difference.
+    - Bursts now record the symbolic move that fed them.
+    - Only 54 of 330 rules ever matched, so a match-rate baseline is required.
+
+    With user: the assistant recommended it and the user said "go for it". Current.
+43. **Densify implementation** (Nov 27).
+    - Reuse the optimizer's own burst code through a scripted refactor.
+    - Label each distinct state once, at its first step.
+    - Resume after a kill, dropping a partial last line.
+    - Refuse rule files that don't match the logged rule keys.
+
+    Independent. Current.
+44. **Labels match only by default, gain behind a flag** (Nov 27). In the 10-state smoke test, 104 of 109 matches had zero gain, and the gain bursts took 80 to 95% of each state's time. With user: the user said "go for it". The launcher part of this was superseded by 47. The `-gain` flag and the default without it are still current.
+45. **Gate cap of 5000** (Nov 27). The assistant proposed 2000, then chose 5000, because 2000 left 37 runs with no labels. The cap is an estimate of about 15 minutes per state. Independent, within an approved change. Current. In campaigns that use it, it excludes every state of `grover_pigeon3`, `hwb6_56`, and 5 other circuits. `m1` ran without the cap.
+46. **One labeling mode per file** (Nov 27). `depth`, `chunk_seed`, `base`, and the burst on each match appear together or not at all, and one `labels.jsonl` never mixes modes. Independent. Current.
+47. **Gain labeling restored** (Nov 27). The full campaign `m1` (1332 states) showed that 38% of states have at least one rule with positive gain. The smoke test's sample was too small. The launcher passes `-gain` again and Stage 1 trains both heads. With user: the user said "do that". Current.
+48. **`dataset.py` design** (Nov 27).
+    - Each state becomes one circuit graph with `match`, `gain`, and `gain_mask` targets, shaped like the model's scores.
+    - Rules skipped for missing gates count as misses.
+    - Gains are masked out when either burst timed out.
+    - A state labeled in more than one run or campaign is kept once.
+    - The file is saved as a plain dict, so a file written from the command line can be loaded again.
+    - Several campaigns build into one file (`data/c1v1.pt`).
+
+    Independent. Current.
+49. **Collect and label the validation circuits before Stage 1** (Nov 27). c1 and m1 covered only training circuits, so `05_collect.sh` gained a split argument, and campaigns `v1` were run on the validation split. With user: the assistant recommended it and the user ran it. Current.
