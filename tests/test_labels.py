@@ -37,6 +37,25 @@ def test_gain_is_unknown_when_the_base_burst_timed_out():
     assert labels[1].gain(RuleId(0)) is None
 
 
+def _drop_bursts(r: dict) -> None:
+    for key in ("depth", "chunk_seed", "base"):
+        r.pop(key)
+    for rule in r["rules"]:
+        rule.pop("burst", None)
+
+
+def test_match_labeling_loads_without_gains(tmp_path: Path):
+    path = tmp_path / "labels.jsonl"
+    records = [json.loads(s) for s in FIXTURE_LABELS.read_text().splitlines()]
+    for r in records:
+        _drop_bursts(r)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    labels = load_labels(path, load_run_dir(FIXTURE_RUN))
+    assert labels[0].base is None
+    assert labels[0].rules[1] == RuleHit(2, None, 400)
+    assert [labels[0].gain(RuleId(i)) for i in range(4)] == [None, None, None, None]
+
+
 def _edit(line: int, edit: Callable[[dict], None]) -> Callable[[Path], None]:
     def apply(path: Path) -> None:
         records = [json.loads(s) for s in path.read_text().splitlines()]
@@ -61,6 +80,10 @@ MALFORMED = {
     "step is not the state's first": _edit(0, lambda r: r.update(step=2)),
     "state labeled twice": _duplicate_first,
     "depth zero": _edit(1, lambda r: r.update(depth=0)),
+    "base without depth": _edit(0, lambda r: r.pop("depth")),
+    "depth without base": _edit(0, lambda r: r.pop("base")),
+    "burst in a match labeling": _edit(0, lambda r: [r.pop(k) for k in ("depth", "chunk_seed", "base")]),
+    "gain and match labelings mixed": _edit(1, _drop_bursts),
 }
 
 

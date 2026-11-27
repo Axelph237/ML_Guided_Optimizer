@@ -358,29 +358,39 @@ class RuleMiss:
 @dataclass(frozen=True)
 class RuleHit:
     cost_after: int
-    burst: BurstOutcome
+    burst: BurstOutcome | None
+    """Set exactly when the state's labels have a base burst."""
     wall_ms: int
 
 
 @dataclass(frozen=True)
-class StateLabels:
-    """Every rule tried on one state, with the burst run after each match and once on the state itself."""
+class BaseBurst:
+    """The burst on the state itself in a gain labeling. Every burst on the line shares its depth and chunk seed."""
 
-    state: State
     depth: int
     chunk_seed: int
-    base: BurstOutcome
+    burst: BurstOutcome
+
+
+@dataclass(frozen=True)
+class StateLabels:
+    """Every rule tried on one state. A gain labeling adds the burst run after each match and once on the state."""
+
+    state: State
+    base: BaseBurst | None
     rules: tuple[RuleMiss | RuleHit, ...]
 
     def gain(self, rule_id: RuleId) -> int | None:
         """How many fewer cost units the burst leaves after applying the rule than without it.
 
-        None when the rule did not match or either burst timed out.
+        None in a match labeling, or when the rule did not match or either burst timed out.
         """
         label = self.rules[rule_id]
-        if not isinstance(label, RuleHit) or label.burst.timed_out or self.base.timed_out:
+        if self.base is None or not isinstance(label, RuleHit) or label.burst is None:
             return None
-        return self.base.cost_out - label.burst.cost_out
+        if label.burst.timed_out or self.base.burst.timed_out:
+            return None
+        return self.base.burst.cost_out - label.burst.cost_out
 
 
 def _burst_outcome(r: dict[str, Any]) -> BurstOutcome:
@@ -414,8 +424,11 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
                 raise RunDirError(path, lineno, f"rules[{index}].rule_id is {rule['rule_id']}, expected {index}")
             outcome = MatchOutcome(rule["outcome"])
             rules.append(
-                RuleHit(rule["cost_after"], _burst_outcome(rule["burst"]), rule["wall_ms"])
+                RuleHit(rule["cost_after"], _burst_outcome(rule["burst"]) if "burst" in rule else None, rule["wall_ms"])
                 if outcome is MatchOutcome.MATCHED else RuleMiss(outcome, rule["wall_ms"])
             )
-        out.append(StateLabels(state, r["depth"], r["chunk_seed"], _burst_outcome(r["base"]), tuple(rules)))
+        base = BaseBurst(r["depth"], r["chunk_seed"], _burst_outcome(r["base"])) if "base" in r else None
+        if out and (base is None) != (out[0].base is None):
+            raise RunDirError(path, lineno, "mixes gain and match labelings; label a run one way")
+        out.append(StateLabels(state, base, tuple(rules)))
     return tuple(out)

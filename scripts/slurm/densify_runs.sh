@@ -2,9 +2,9 @@
 # Runs inside the container from /root, where the rule files live. Labels
 # every run directory listed in <list> in parallel; each run's labels and log
 # go to <densify dir>/labels/<gateset>/<seed>/<circuit>/.
-#   densify_runs.sh <densify dir> <list> <states_per_run> <budget_s>
+#   densify_runs.sh <densify dir> <list> <states_per_run> <budget_s> <max_gates>
 set -u
-DST="$1"; LIST="$2"; STATES="$3"; BUDGET_S="$4"
+DST="$1"; LIST="$2"; STATES="$3"; BUDGET_S="$4"; MAX_GATES="$5"
 cd /root
 fail=0
 pids=()
@@ -22,7 +22,7 @@ while read -r run; do
   mkdir -p "$out"
   java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -cp "$DST/qsymb.jar" Densify \
     -run "/project/$run" -out "$out/labels.jsonl" -r "$r" -sr "$sr" \
-    -states "$STATES" -budget "$BUDGET_S" > "$out/densify.log" 2>&1 &
+    -states "$STATES" -budget "$BUDGET_S" -maxgates "$MAX_GATES" > "$out/densify.log" 2>&1 &
   pids+=($!)
   echo "[$(date +%H:%M:%S)] started $rel"
 done < "$LIST"

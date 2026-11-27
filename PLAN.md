@@ -124,7 +124,8 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 
 **Stage 0: collect data under the uniform policy.**
 - Run the instrumented Qsymb on the training circuits with `UniformProposer`, using several seeds (`-seed`) and a 10-minute budget, as a Slurm array (`scripts/slurm/05_collect.sh`).
-- Densify the labels (`Densify` in the fork, `scripts/slurm/06_densify.sh`). For a sample of logged states, try every rule offline. For each rule that matches, run the burst the optimizer would run next, on the rewritten circuit and on the state itself, with the same `opt1` depth and chunk window. A rule's gain is the difference between the two burst results. Labels follow `schemas/labels.schema.json`. The uniform runs alone only label the rules they happened to try, and they cannot measure gain (see below).
+- Densify the labels (`Densify` in the fork, `scripts/slurm/06_densify.sh`). For a sample of logged states with at most 5000 gates, try every rule offline and record whether it matches. The uniform runs alone only label the rules they happened to try. Labels follow `schemas/labels.schema.json`.
+- `Densify -gain` also runs, for each rule that matches, the burst the optimizer would run next, on the rewritten circuit and on the state itself, with the same `opt1` depth and chunk window. A rule's gain is the difference between the two burst results. The smoke test below showed this measure is almost always zero, so the campaign labels matches only.
 
 **What the first live logs showed.** A 10-minute run on 5 small circuits (job `04`) logged 28,121 attempts. About 99% were `no_match` or `skipped_gates`, every match was accepted, and only about 25% of symbolic threads found any move before using up their 20% budget. All symbolic attempts together took 4 to 11% of the run's wall time, and they overlap with egglog. So the policy's lever is the share of threads that find a move and the value of the move chosen, not CPU time saved.
 
@@ -132,6 +133,11 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 - Every one of the 1,706 matched moves left the cost unchanged. Symbolic rules reorder gates, and the saving appears only in the following burst, so a rule's value has to be measured through that burst. The c1 burst log cannot attribute a burst to the move that fed it, which is why bursts now record `symb_step` and `symb_rule_id`, and why densify measures gain directly.
 - Only 54 of the 330 rules ever matched, and 10 rules account for 81% of matches. A context-free policy that samples rules by their match rate is therefore a required baseline: the GNN has to beat it, not just uniform.
 - Bursts after a successful thread removed 2.02 gates on average, against 1.80 after a thread that found nothing. That gap is weak evidence, because the log could not say which burst used the move.
+
+**What the densify smoke test showed.** `Densify -gain` on 10 states from 5 c1 runs checked 2,640 rules: 109 matched. Of those 109 matches, 104 had a gain of exactly zero, and all five nonzero gains (one of them negative) came from one circuit. The zeros are not only a chunk-window effect: `vqe_nativegates_ibm_tket_8` is under the 500-gate threshold and still had zero gain on all 35 of its matches. The gain bursts took 80 to 95% of the labeling time, up to 1,400 s per state on 1,500-gate circuits, and a 17,000-gate circuit did not finish one state in an hour. So:
+- The full campaign labels matches only, which is 5 to 10 times cheaper. Matching alone took 0.33 s per rule on a 1,500-gate state and about 23 s per rule on the 17,000-gate one, so the campaign skips states over 5000 gates. That cap is a guess at about 15 minutes per state, and it leaves 12 of the 198 c1 runs (6 circuits) with no labels.
+- Stage 1 trains the match head first. Its labels are plentiful, and a policy that tries matching rules first raises the share of threads that find a move.
+- The gain head waits for a measure that is not almost always zero, such as cost after several bursts.
 
 **Stage 1: supervised training (contextual bandit).**
 
@@ -188,7 +194,7 @@ final_proj/
 
 1. Done. Reproduce the uniform baseline on 5 small benchmarks on RCC. All 5 matched the paper's two-qubit-gate counts exactly (job `03`).
 2. Done. Add `RuleProposer`, `UniformProposer`, and the trajectory log, then run them live. Job `04` produced 5 valid run logs.
-3. In progress. Python data pipeline: schema loader, circuit and rule graphs, register normalization, family splits, and the labels loader are done. Collection campaign `c1` is done. Next are a densify smoke test, the full densify campaign, and `dataset.py`.
+3. In progress. Python data pipeline: schema loader, circuit and rule graphs, register normalization, family splits, and the labels loader are done. Collection campaign `c1` and the densify smoke test are done. Next are the full densify campaign (matches only) and `dataset.py`.
 4. Build the model and Stage 1 training on IBM-Eagle.
 5. Add `server.py` and `RemotePolicy`, then run an end-to-end smoke test.
 6. Run Stage 2 iterations, then the full evaluation on IBM-Eagle and Nam.

@@ -12,7 +12,7 @@ One optimizer run writes one directory. All five files are created when the run 
 | `bursts.jsonl` | main thread | egglog saturation burst | `burst.schema.json` |
 | `attempts.jsonl` | symbolic thread | symbolic rule attempt | `attempt.schema.json` |
 
-`Densify` writes one more file per run, outside the run directory: `labels.jsonl`, with one line per labeled state (`labels.schema.json`). Each line lists every rule's match outcome on that state. For each match it also gives the result of the burst the optimizer would run next on the rewritten circuit, and `base` gives the same burst on the unrewritten state. Every burst on a line uses the same `depth` and `chunk_seed`, so a rule's gain is `base.cost_out - burst.cost_out` unless either burst timed out.
+`Densify` writes one more file per run, outside the run directory: `labels.jsonl`, with one line per labeled state (`labels.schema.json`). Each line lists every rule's match outcome on that state, and each match's `cost_after`. With `Densify -gain`, each match also gives the result of the burst the optimizer would run next on the rewritten circuit, and `base` gives the same burst on the unrewritten state. Every burst on a line uses the same `depth` and `chunk_seed`, so a rule's gain is `base.cost_out - burst.cost_out` unless either burst timed out. Without `-gain`, a line has no `depth`, `chunk_seed`, `base`, or `burst`. One file uses one mode throughout.
 
 ## Rule ids
 

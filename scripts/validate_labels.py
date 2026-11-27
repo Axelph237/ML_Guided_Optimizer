@@ -34,7 +34,8 @@ def main(root: Path) -> int:
             continue
         hits = 0
         for lab in labels:
-            ms = lab.base.wall_ms + sum(r.wall_ms + (r.burst.wall_ms if isinstance(r, RuleHit) else 0) for r in lab.rules)
+            ms = (lab.base.burst.wall_ms if lab.base else 0) + sum(
+                r.wall_ms + (r.burst.wall_ms if isinstance(r, RuleHit) and r.burst else 0) for r in lab.rules)
             state_s.append(ms / 1000)
             for i, r in enumerate(lab.rules):
                 outcomes[r.outcome.value if not isinstance(r, RuleHit) else MatchOutcome.MATCHED.value] += 1
@@ -50,7 +51,7 @@ def main(root: Path) -> int:
     if state_s:
         print(f"seconds per state: median {statistics.median(state_s):.0f}, max {max(state_s):.0f}")
         print(f"rule outcomes: {dict(outcomes)}")
-        print(f"gain over matches: {dict(sorted(Counter(gains).items()))}, unknown (timeout) {unknown_gain}")
+        print(f"gain over matches: {dict(sorted(Counter(gains).items()))}, unknown (timeout or no bursts) {unknown_gain}")
     return 1 if bad else 0
 
 

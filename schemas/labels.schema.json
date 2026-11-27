@@ -2,8 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "labels.schema.json",
   "title": "Offline labels for one logged state (one labels.jsonl line, written by Densify)",
+  "description": "A gain labeling (Densify -gain) has depth, chunk_seed and base, and a burst on every matched rule. A match labeling has none of them.",
   "type": "object",
-  "required": ["state_hash", "step", "depth", "chunk_seed", "base", "rules"],
+  "required": ["state_hash", "step", "rules"],
+  "dependentRequired": {"base": ["depth", "chunk_seed"], "depth": ["base", "chunk_seed"], "chunk_seed": ["base", "depth"]},
   "additionalProperties": false,
   "$defs": {
     "burst": {
@@ -25,10 +27,10 @@
         "outcome": {"enum": ["skipped_gates", "no_match", "matched"]},
         "wall_ms": {"type": "integer", "minimum": 0, "description": "time to match, excluding the burst"},
         "cost_after": {"type": "integer", "minimum": 0, "description": "cost of the rewritten circuit before the burst"},
-        "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit"}
+        "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit, in a gain labeling"}
       },
       "if": {"properties": {"outcome": {"const": "matched"}}},
-      "then": {"required": ["cost_after", "burst"]},
+      "then": {"required": ["cost_after"]},
       "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}]}}
     }
   },
@@ -39,5 +41,8 @@
     "chunk_seed": {"type": "integer", "description": "seeds the chunk window of every burst on this line, so all of them see the same window"},
     "base": {"$ref": "#/$defs/burst", "description": "the burst run on the state itself"},
     "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}, "description": "one entry per rule, in rule_id order"}
-  }
+  },
+  "if": {"required": ["base"]},
+  "then": {"properties": {"rules": {"items": {"if": {"properties": {"outcome": {"const": "matched"}}}, "then": {"required": ["burst"]}}}}},
+  "else": {"properties": {"rules": {"items": {"not": {"required": ["burst"]}}}}}
 }
