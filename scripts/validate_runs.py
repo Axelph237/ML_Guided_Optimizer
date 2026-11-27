@@ -12,7 +12,7 @@ from qpolicy.data.schema import RunDirError, load_run_dir
 
 
 def main(root: Path) -> int:
-    dirs = sorted(p for p in root.iterdir() if p.is_dir())
+    dirs = sorted(p.parent for p in root.rglob("run.json"))
     if not dirs:
         print(f"no run directories under {root}")
         return 1
@@ -24,10 +24,10 @@ def main(root: Path) -> int:
                 to_data(circuit_from_qasm(state.qasm))
         except RunDirError as exc:
             bad += 1
-            print(f"FAIL {d.name}: {exc}")
+            print(f"FAIL {d.relative_to(root)}: {exc}")
             continue
         outcomes = Counter(a.outcome.value for a in run.attempts)
-        print(f"ok   {d.name}: {len(run.rules.rules)} rules, {len(run.states)} states, "
+        print(f"ok   {d.relative_to(root)}: {len(run.rules.rules)} rules, {len(run.states)} states, "
               f"{len(run.bursts)} bursts, {len(run.attempts)} attempts {dict(outcomes)}")
     print(f"{len(dirs) - bad}/{len(dirs)} run directories load and convert")
     return 1 if bad else 0

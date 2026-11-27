@@ -10,6 +10,20 @@
     "cost_in": {"type": "integer", "minimum": 0},
     "cost_out": {"type": "integer", "minimum": 0},
     "timed_out": {"type": "boolean"},
-    "wall_ms": {"type": "integer", "minimum": 0}
+    "wall_ms": {"type": "integer", "minimum": 0},
+    "symb_step": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "present when this burst's input is the result of an accepted symbolic move: the step of the thread that made it"
+    },
+    "symb_rule_id": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the rule that move applied; present exactly when symb_step is"
+    }
+  },
+  "dependentRequired": {
+    "symb_step": ["symb_rule_id"],
+    "symb_rule_id": ["symb_step"]
   }
 }

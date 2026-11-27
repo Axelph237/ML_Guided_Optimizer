@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "labels.schema.json",
+  "title": "Offline labels for one logged state (one labels.jsonl line, written by Densify)",
+  "type": "object",
+  "required": ["state_hash", "step", "depth", "chunk_seed", "base", "rules"],
+  "additionalProperties": false,
+  "$defs": {
+    "burst": {
+      "type": "object",
+      "required": ["cost_out", "timed_out", "wall_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "cost_out": {"type": "integer", "minimum": 0},
+        "timed_out": {"type": "boolean", "description": "egglog timed out, so cost_out is the input's cost"},
+        "wall_ms": {"type": "integer", "minimum": 0}
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["rule_id", "outcome", "wall_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {"type": "integer", "minimum": 0},
+        "outcome": {"enum": ["skipped_gates", "no_match", "matched"]},
+        "wall_ms": {"type": "integer", "minimum": 0, "description": "time to match, excluding the burst"},
+        "cost_after": {"type": "integer", "minimum": 0, "description": "cost of the rewritten circuit before the burst"},
+        "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit"}
+      },
+      "if": {"properties": {"outcome": {"const": "matched"}}},
+      "then": {"required": ["cost_after", "burst"]},
+      "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}]}}
+    }
+  },
+  "properties": {
+    "state_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "a states.jsonl entry of the labeled run"},
+    "step": {"type": "integer", "minimum": 0, "description": "the first step at which that state was logged"},
+    "depth": {"type": "integer", "minimum": 1, "description": "opt1 depth of every burst on this line: the depth the run used for the burst after step"},
+    "chunk_seed": {"type": "integer", "description": "seeds the chunk window of every burst on this line, so all of them see the same window"},
+    "base": {"$ref": "#/$defs/burst", "description": "the burst run on the state itself"},
+    "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}, "description": "one entry per rule, in rule_id order"}
+  }
+}

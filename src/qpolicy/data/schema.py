@@ -1,4 +1,4 @@
-"""Load and validate one optimizer run directory written by the Qsymb fork.
+"""Load and validate optimizer run directories and Densify labels written by the Qsymb fork.
 
 This module is the only place that sees raw JSON. Everything it returns is a
 frozen, typed record that the rest of `qpolicy` trusts without re-checking.
@@ -121,12 +121,21 @@ class State:
 
 
 @dataclass(frozen=True)
+class SymbSource:
+    """The accepted symbolic move whose result a burst started from."""
+
+    step: int
+    rule_id: RuleId
+
+
+@dataclass(frozen=True)
 class Burst:
     step: int
     cost_in: int
     cost_out: int
     timed_out: bool
     wall_ms: int
+    symb: SymbSource | None
 
 
 @dataclass(frozen=True)
@@ -302,6 +311,19 @@ def _parse_attempts(path: Path, num_rules: int, threads: set[ThreadKey]) -> tupl
     return tuple(attempts)
 
 
+def _parse_bursts(path: Path, attempts: tuple[Attempt, ...]) -> tuple[Burst, ...]:
+    accepted = {(a.thread.step, a.rule_id) for a in attempts if a.outcome is Outcome.ACCEPTED}
+    bursts = []
+    for lineno, r in _read_jsonl(path, "burst.schema.json"):
+        symb = None
+        if "symb_step" in r:
+            symb = SymbSource(r["symb_step"], RuleId(r["symb_rule_id"]))
+            if (symb.step, symb.rule_id) not in accepted:
+                raise RunDirError(path, lineno, f"no accepted attempt of rule {symb.rule_id} at step {symb.step}")
+        bursts.append(Burst(r["step"], r["cost_in"], r["cost_out"], r["timed_out"], r["wall_ms"], symb))
+    return tuple(bursts)
+
+
 def load_run_dir(path: str | Path) -> RunDir:
     root = Path(path)
     run = _parse_run(root / "run.json")
@@ -309,6 +331,91 @@ def load_run_dir(path: str | Path) -> RunDir:
     if rules.gateset != run.gateset:
         raise RunDirError(root / "rules.json", None, f"gateset {rules.gateset!r} differs from run.json's {run.gateset!r}")
     states = _parse_states(root / "states.jsonl")
-    bursts = tuple(Burst(**r) for _, r in _read_jsonl(root / "bursts.jsonl", "burst.schema.json"))
     attempts = _parse_attempts(root / "attempts.jsonl", len(rules.rules), {s.thread for s in states})
+    bursts = _parse_bursts(root / "bursts.jsonl", attempts)
     return RunDir(root, run, rules, states, bursts, attempts)
+
+
+class MatchOutcome(Enum):
+    SKIPPED_GATES = "skipped_gates"
+    NO_MATCH = "no_match"
+    MATCHED = "matched"
+
+
+@dataclass(frozen=True)
+class BurstOutcome:
+    cost_out: int
+    timed_out: bool
+    wall_ms: int
+
+
+@dataclass(frozen=True)
+class RuleMiss:
+    outcome: Literal[MatchOutcome.SKIPPED_GATES, MatchOutcome.NO_MATCH]
+    wall_ms: int
+
+
+@dataclass(frozen=True)
+class RuleHit:
+    cost_after: int
+    burst: BurstOutcome
+    wall_ms: int
+
+
+@dataclass(frozen=True)
+class StateLabels:
+    """Every rule tried on one state, with the burst run after each match and once on the state itself."""
+
+    state: State
+    depth: int
+    chunk_seed: int
+    base: BurstOutcome
+    rules: tuple[RuleMiss | RuleHit, ...]
+
+    def gain(self, rule_id: RuleId) -> int | None:
+        """How many fewer cost units the burst leaves after applying the rule than without it.
+
+        None when the rule did not match or either burst timed out.
+        """
+        label = self.rules[rule_id]
+        if not isinstance(label, RuleHit) or label.burst.timed_out or self.base.timed_out:
+            return None
+        return self.base.cost_out - label.burst.cost_out
+
+
+def _burst_outcome(r: dict[str, Any]) -> BurstOutcome:
+    return BurstOutcome(r["cost_out"], r["timed_out"], r["wall_ms"])
+
+
+def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
+    """Load a Densify labels.jsonl written for `run`."""
+    path = Path(path)
+    num_rules = len(run.rules.rules)
+    first_state: dict[StateHash, State] = {}
+    for state in sorted(run.states, key=lambda s: s.thread.step):
+        first_state.setdefault(state.thread.state_hash, state)
+    out: list[StateLabels] = []
+    seen: set[StateHash] = set()
+    for lineno, r in _read_jsonl(path, "labels.schema.json"):
+        h = StateHash(r["state_hash"])
+        state = first_state.get(h)
+        if state is None:
+            raise RunDirError(path, lineno, f"state {h} is not in {run.path / 'states.jsonl'}")
+        if r["step"] != state.thread.step:
+            raise RunDirError(path, lineno, f"step {r['step']} is not the state's first step {state.thread.step}")
+        if h in seen:
+            raise RunDirError(path, lineno, f"state {h} is labeled twice")
+        seen.add(h)
+        if len(r["rules"]) != num_rules:
+            raise RunDirError(path, lineno, f"{len(r['rules'])} rule labels, run has {num_rules} rules")
+        rules: list[RuleMiss | RuleHit] = []
+        for index, rule in enumerate(r["rules"]):
+            if rule["rule_id"] != index:
+                raise RunDirError(path, lineno, f"rules[{index}].rule_id is {rule['rule_id']}, expected {index}")
+            outcome = MatchOutcome(rule["outcome"])
+            rules.append(
+                RuleHit(rule["cost_after"], _burst_outcome(rule["burst"]), rule["wall_ms"])
+                if outcome is MatchOutcome.MATCHED else RuleMiss(outcome, rule["wall_ms"])
+            )
+        out.append(StateLabels(state, r["depth"], r["chunk_seed"], _burst_outcome(r["base"]), tuple(rules)))
+    return tuple(out)

@@ -12,6 +12,8 @@ One optimizer run writes one directory. All five files are created when the run 
 | `bursts.jsonl` | main thread | egglog saturation burst | `burst.schema.json` |
 | `attempts.jsonl` | symbolic thread | symbolic rule attempt | `attempt.schema.json` |
 
+`Densify` writes one more file per run, outside the run directory: `labels.jsonl`, with one line per labeled state (`labels.schema.json`). Each line lists every rule's match outcome on that state. For each match it also gives the result of the burst the optimizer would run next on the rewritten circuit, and `base` gives the same burst on the unrewritten state. Every burst on a line uses the same `depth` and `chunk_seed`, so a rule's gain is `base.cost_out - burst.cost_out` unless either burst timed out.
+
 ## Rule ids
 
 `rule_id` is the index into the exact list `SymbolicThread` samples from. That list is the valid monomial rules followed by the valid matrix rules, after `optimize_SA` filters them. `rules.json` is written from that same list, so ids in `attempts.jsonl` always resolve against the `rules.json` in the same directory.
@@ -25,3 +27,7 @@ Every `cost_*` field is the run's optimization objective (`objective` in `run.js
 ## States
 
 Each `states.jsonl` line holds a complete OpenQASM 2.0 program with one `qreg q[n]`, where `n` is the input circuit's qubit count. The count stays fixed for the run even if rewrites leave some qubits idle. The same circuit can be logged at several steps, so an attempt names its thread by `(state_hash, step)`.
+
+## Bursts and symbolic moves
+
+The symbolic thread runs in the background. The main thread picks up its result only if the thread has finished by the next burst, so a move can feed a later burst or none at all. When a burst's input is the result of an accepted move, the burst record names it with `symb_step` (the step of the thread that made the move) and `symb_rule_id`. Runs logged before this field existed, such as campaign `c1`, have neither field.

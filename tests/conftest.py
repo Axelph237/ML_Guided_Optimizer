@@ -7,6 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BENCH_DIR = ROOT / "third_party" / "qsymb" / "qsymb_benchmarks"
 FIXTURE_RUN = Path(__file__).resolve().parent / "fixtures" / "run_small"
+FIXTURE_LABELS = FIXTURE_RUN.parent / "labels_small.jsonl"
 BENCHMARKS = sorted([*BENCH_DIR.glob("ibmnew/*.qasm"), *BENCH_DIR.glob("nam_rz/*.qasm")])
 
 

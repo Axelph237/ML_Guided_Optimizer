@@ -19,6 +19,7 @@ from qpolicy.data.schema import (
     RuleKind,
     RunDirError,
     SymbItem,
+    SymbSource,
     ThreadKey,
     load_run_dir,
 )
@@ -39,6 +40,7 @@ def test_fixture_run_loads():
     assert [a.result.cost_after for a in run.attempts if isinstance(a.result, Matched)] == [0, 1]
     assert run.state(run.attempts[3].thread).cost == 0
     assert [b.timed_out for b in run.bursts] == [False, True, False]
+    assert [b.symb for b in run.bursts] == [None, SymbSource(0, 1), None]
 
 
 def test_same_circuit_at_two_steps_is_two_threads():
@@ -54,6 +56,7 @@ def test_empty_attempts_file_loads(tmp_path: Path):
     root = tmp_path / "run"
     shutil.copytree(FIXTURE_RUN, root)
     (root / "attempts.jsonl").write_text("")
+    _edit_jsonl("bursts.jsonl", 1, lambda r: (r.pop("symb_step"), r.pop("symb_rule_id")))(root)
     assert load_run_dir(root).attempts == ()
 
 
@@ -113,6 +116,9 @@ MALFORMED = {
     "unknown objective": ("run.json", _edit_json("run.json", lambda d: d.update(objective="DEPTH"))),
     "bad started_at": ("run.json", _edit_json("run.json", lambda d: d.update(started_at="yesterday"))),
     "gateset mismatch": ("rules.json", _edit_json("rules.json", lambda d: d.update(gateset="nam"))),
+    "burst symb_rule_id without symb_step": ("bursts.jsonl", _edit_jsonl("bursts.jsonl", 1, lambda r: r.pop("symb_step"))),
+    "burst symb names a rule that was not accepted": ("bursts.jsonl", _edit_jsonl("bursts.jsonl", 1, lambda r: r.update(symb_rule_id=0))),
+    "burst symb names a step with no accepted move": ("bursts.jsonl", _edit_jsonl("bursts.jsonl", 1, lambda r: r.update(symb_step=1))),
     "truncated burst line": ("bursts.jsonl", _append_raw("bursts.jsonl", '{"step": 2, "cost_in": 0')),
     "missing attempts file": ("attempts.jsonl", lambda root: (root / "attempts.jsonl").unlink()),
 }

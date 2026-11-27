@@ -124,9 +124,14 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 
 **Stage 0: collect data under the uniform policy.**
 - Run the instrumented Qsymb on the training circuits with `UniformProposer`, using several seeds (`-seed`) and a 10-minute budget, as a Slurm array (`scripts/slurm/05_collect.sh`).
-- Densify the labels: for a sample of logged states, try every rule offline and record whether each matched and its $\Delta$cost. The uniform runs alone only label the rules they happened to try, and fewer than 1% of their attempts match.
+- Densify the labels (`Densify` in the fork, `scripts/slurm/06_densify.sh`). For a sample of logged states, try every rule offline. For each rule that matches, run the burst the optimizer would run next, on the rewritten circuit and on the state itself, with the same `opt1` depth and chunk window. A rule's gain is the difference between the two burst results. Labels follow `schemas/labels.schema.json`. The uniform runs alone only label the rules they happened to try, and they cannot measure gain (see below).
 
 **What the first live logs showed.** A 10-minute run on 5 small circuits (job `04`) logged 28,121 attempts. About 99% were `no_match` or `skipped_gates`, every match was accepted, and only about 25% of symbolic threads found any move before using up their 20% budget. All symbolic attempts together took 4 to 11% of the run's wall time, and they overlap with egglog. So the policy's lever is the share of threads that find a move and the value of the move chosen, not CPU time saved.
+
+**What the first collection campaign showed.** Campaign `c1` (99 training circuits, IBM-Eagle, seeds 1 and 2, 600 s) produced 198 valid runs with 2,628 states and 101,363 attempts. Of the attempts, 89.5% were `no_match`, 8.9% `skipped_gates`, and 1.7% accepted; 65% of threads found a move. Three facts shaped the next steps:
+- Every one of the 1,706 matched moves left the cost unchanged. Symbolic rules reorder gates, and the saving appears only in the following burst, so a rule's value has to be measured through that burst. The c1 burst log cannot attribute a burst to the move that fed it, which is why bursts now record `symb_step` and `symb_rule_id`, and why densify measures gain directly.
+- Only 54 of the 330 rules ever matched, and 10 rules account for 81% of matches. A context-free policy that samples rules by their match rate is therefore a required baseline: the GNN has to beat it, not just uniform.
+- Bursts after a successful thread removed 2.02 gates on average, against 1.80 after a thread that found nothing. That gap is weak evidence, because the log could not say which burst used the move.
 
 **Stage 1: supervised training (contextual bandit).**
 
@@ -162,10 +167,11 @@ final_proj/
 │   └── SymbolicOptimizer/src/main/java/
 │       ├── policy/{RuleProposer,UniformProposer,RemoteProposer}.java
 │       ├── trajectory/{TrajectoryLog,FileTrajectoryLog,AttemptOutcome}.java
+│       ├── Densify.java                            # offline labels for logged states
 │       └── SymbolicThread.java  Optimizer.java     # small edits
 ├── pyproject.toml  uv.lock
 ├── src/qpolicy/
-│   ├── data/      qasm_graph.py  rules.py  dataset.py  splits.py  densify.py
+│   ├── data/      schema.py  qasm_graph.py  rules.py  registers.py  splits.py  dataset.py
 │   ├── model/     embeddings.py  circuit_gnn.py  rule_encoder.py  scorer.py  policy.py
 │   ├── train/     train_supervised.py  iterate.py
 │   ├── serve/     server.py                       # ZeroMQ inference server
@@ -173,7 +179,7 @@ final_proj/
 │   └── eval/      run_eval.py  metrics.py  plots.py
 ├── configs/       model.yaml  train.yaml  collect.yaml  eval.yaml
 ├── schemas/       JSON Schemas for the run logs (the Java/Python contract)
-├── scripts/slurm/ 00_pull_image … 03_smoke_baseline (done); collect, densify, train, eval (to do)
+├── scripts/slurm/ 00_pull_image … 06_densify (written); train, eval (to do)
 ├── tests/         test_qasm_graph.py  test_model.py  test_server.py  test_rules.py
 └── data/ runs/    # gitignored: logs, parquet datasets, checkpoints, TensorBoard
 ```
@@ -182,7 +188,7 @@ final_proj/
 
 1. Done. Reproduce the uniform baseline on 5 small benchmarks on RCC. All 5 matched the paper's two-qubit-gate counts exactly (job `03`).
 2. Done. Add `RuleProposer`, `UniformProposer`, and the trajectory log, then run them live. Job `04` produced 5 valid run logs.
-3. In progress. Python data pipeline: schema loader, circuit and rule graphs, register normalization, and family splits are done. Next are the collection campaign (`05`), the densify job, and `dataset.py`.
+3. In progress. Python data pipeline: schema loader, circuit and rule graphs, register normalization, family splits, and the labels loader are done. Collection campaign `c1` is done. Next are a densify smoke test, the full densify campaign, and `dataset.py`.
 4. Build the model and Stage 1 training on IBM-Eagle.
 5. Add `server.py` and `RemotePolicy`, then run an end-to-end smoke test.
 6. Run Stage 2 iterations, then the full evaluation on IBM-Eagle and Nam.
@@ -201,7 +207,7 @@ final_proj/
   - Train on one small circuit family for a few minutes.
   - Start `server.py`, then run `Optimizer -policy remote` on `tof_3` for 60 s.
   - Confirm that the logs show policy calls and that the output passes the equivalence check.
-- **Evaluation:** run the test split with 3 seeds at 10-minute and 60-minute budgets, policy versus uniform, and report:
+- **Evaluation:** run the test split with 3 seeds at 10-minute and 60-minute budgets, comparing the policy with uniform and with a match-rate baseline that samples rules by their training match frequency, and report:
   - 2-qubit-gate count at fixed times
   - time to reach the uniform policy's 60-minute result
   - share of symbolic threads that find a move, and moves found per run
