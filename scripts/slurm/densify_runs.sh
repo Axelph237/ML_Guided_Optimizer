@@ -22,7 +22,7 @@ while read -r run; do
   mkdir -p "$out"
   java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -cp "$DST/qsymb.jar" Densify \
     -run "/project/$run" -out "$out/labels.jsonl" -r "$r" -sr "$sr" \
-    -states "$STATES" -budget "$BUDGET_S" -maxgates "$MAX_GATES" > "$out/densify.log" 2>&1 &
+    -states "$STATES" -budget "$BUDGET_S" -maxgates "$MAX_GATES" -gain > "$out/densify.log" 2>&1 &
   pids+=($!)
   echo "[$(date +%H:%M:%S)] started $rel"
 done < "$LIST"

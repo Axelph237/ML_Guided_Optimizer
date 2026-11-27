@@ -1,8 +1,8 @@
 #!/bin/bash
 # Submits a densify campaign over the run directories of a collection
 # campaign: one build job, then an array where each task labels up to 5 runs
-# in parallel. Labels record which rules match, without gain bursts. Run on a
-# login node from the project root:
+# in parallel. Labels record which rules match and each match's gain
+# (Densify -gain). Run on a login node from the project root:
 #   bash scripts/slurm/06_densify.sh <collect_name> <name> [states_per_run] [max_runs] [budget_s] [max_gates]
 # Defaults: 8 states per run, every run, 2400 s per run, states up to 5000 gates.
 # Smoke test: bash scripts/slurm/06_densify.sh c1 smoke 2 5
