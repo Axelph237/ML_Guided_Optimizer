@@ -31,7 +31,7 @@ def _campaign(root: Path, runs: dict[str, Path]) -> Path:
 
 
 def test_targets_follow_the_labels(tmp_path: Path):
-    ds = build(_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS}), ASSIGNMENT)
+    ds = build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS})], ASSIGNMENT)
     assert [len(ds.examples[s]) for s in Split] == [0, 2, 0]
     first, second = ds.examples[Split.VAL]
     assert first.match.tolist() == [[0, 1, 0, 0]]
@@ -43,15 +43,21 @@ def test_targets_follow_the_labels(tmp_path: Path):
 
 
 def test_batch_stacks_targets_like_rule_scores(tmp_path: Path):
-    ds = build(_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS}), ASSIGNMENT)
+    ds = build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS})], ASSIGNMENT)
     batch = Batch.from_data_list(ds.examples[Split.VAL])
     assert batch.match.shape == batch.gain.shape == batch.gain_mask.shape == (2, 4)
     assert batch.num_graphs == 2
 
 
 def test_a_state_labeled_in_two_runs_is_kept_once(tmp_path: Path):
-    ds = build(_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS, "ibmnew/s2/tof_3": FIXTURE_LABELS}), ASSIGNMENT)
+    ds = build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS, "ibmnew/s2/tof_3": FIXTURE_LABELS})], ASSIGNMENT)
     assert len(ds.examples[Split.VAL]) == 2
+
+
+def test_campaigns_combine_and_share_the_dedupe(tmp_path: Path):
+    a = _campaign(tmp_path / "a", {"ibmnew/s1/tof_3": FIXTURE_LABELS})
+    b = _campaign(tmp_path / "b", {"ibmnew/s1/tof_3": FIXTURE_LABELS})
+    assert len(build([a, b], ASSIGNMENT).examples[Split.VAL]) == 2
 
 
 def test_runs_must_share_one_rule_set(tmp_path: Path):
@@ -63,16 +69,16 @@ def test_runs_must_share_one_rule_set(tmp_path: Path):
         r["id"] = i
     rules_path.write_text(json.dumps(rules))
     with pytest.raises(ValueError, match="different rule set"):
-        build(densify, ASSIGNMENT)
+        build([densify], ASSIGNMENT)
 
 
 def test_circuit_outside_every_split_is_rejected(tmp_path: Path):
     with pytest.raises(ValueError, match="in no split"):
-        build(_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS}), {})
+        build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS})], {})
 
 
 def test_save_load_round_trip(tmp_path: Path):
-    ds = build(_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS}), ASSIGNMENT)
+    ds = build([_campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_LABELS})], ASSIGNMENT)
     save(ds, tmp_path / "out" / "ds.pt")
     back = load(tmp_path / "out" / "ds.pt")
     assert back.rules == ds.rules
@@ -84,7 +90,7 @@ def test_file_written_by_the_cli_loads(tmp_path: Path):
     densify = _campaign(tmp_path, {"ibmnew/s1/4_49_16": FIXTURE_LABELS})
     run_json = tmp_path / "collect" / "logs" / "ibmnew" / "s1" / "4_49_16" / "run.json"
     run_json.write_text(run_json.read_text().replace("tof_3.qasm", "4_49_16.qasm"))
-    subprocess.run([sys.executable, "-m", "qpolicy.data.dataset", str(densify), str(out)], check=True, capture_output=True)
+    subprocess.run([sys.executable, "-m", "qpolicy.data.dataset", str(out), str(densify)], check=True, capture_output=True)
     assert len(load(out).examples[Split.TRAIN]) == 2
 
 

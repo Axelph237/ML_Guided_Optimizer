@@ -8,7 +8,7 @@ three per-rule targets of shape `[1, num_rules]`, which `Batch` stacks to the
 - `gain`: the rule's gain where `gain_mask` is true, else 0.0.
 - `gain_mask`: true where the rule matched and both bursts finished.
 
-Usage: python -m qpolicy.data.dataset <densify dir> <out.pt>
+Usage: python -m qpolicy.data.dataset <out.pt> <densify dir>...
 """
 
 from __future__ import annotations
@@ -62,16 +62,16 @@ def example(labels: StateLabels, run: RunDir, vocab: GateVocab = DEFAULT_VOCAB) 
     return data
 
 
-def build(densify_dir: Path, assignment: dict[str, Split], vocab: GateVocab = DEFAULT_VOCAB) -> LabeledDataset:
+def build(densify_dirs: list[Path], assignment: dict[str, Split], vocab: GateVocab = DEFAULT_VOCAB) -> LabeledDataset:
     """One example per distinct state; a state labeled in several runs keeps its first labeling."""
     rules: RuleSet | None = None
     examples: dict[Split, list[Data]] = {split: [] for split in Split}
     seen: set[str] = set()
-    for run, labels in labeled_runs(densify_dir):
+    for run, labels in (pair for d in densify_dirs for pair in labeled_runs(d)):
         if rules is None:
             rules = run.rules
         elif [r.key for r in run.rules.rules] != [r.key for r in rules.rules]:
-            raise ValueError(f"{run.path} has a different rule set from the campaign's first run")
+            raise ValueError(f"{run.path} has a different rule set from the first run")
         name = Path(run.run.circuit).stem
         if name not in assignment:
             raise ValueError(f"{run.path}: circuit {name} is in no split")
@@ -81,7 +81,7 @@ def build(densify_dir: Path, assignment: dict[str, Split], vocab: GateVocab = DE
             seen.add(lab.state.thread.state_hash)
             examples[assignment[name]].append(example(lab, run, vocab))
     if rules is None:
-        raise ValueError(f"no labels.jsonl under {densify_dir / 'labels'}")
+        raise ValueError(f"no labels.jsonl under {[str(d / 'labels') for d in densify_dirs]}")
     return LabeledDataset(rules, examples)
 
 
@@ -115,6 +115,6 @@ def summary(dataset: LabeledDataset) -> str:
 
 
 if __name__ == "__main__":
-    ds = build(Path(sys.argv[1]), load_assignment())
-    save(ds, Path(sys.argv[2]))
+    ds = build([Path(a) for a in sys.argv[2:]], load_assignment())
+    save(ds, Path(sys.argv[1]))
     print(summary(ds))
