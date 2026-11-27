@@ -140,6 +140,19 @@ with defaults $\beta = 1$, $\tau = 1$, $\varepsilon = 0.1$. At $\varepsilon = 1$
 - Stage 1 trains both heads. The gain labels are sparse (12% of matches are positive), so the gain loss covers matched rules only, as planned.
 - c1 and m1 cover only the training circuits. Validating Stage 1 needs a collection and densify campaign on the validation circuits (`05_collect.sh <name> ibmnew "1 2" 600 val`).
 
+**What the baselines showed.** `qpolicy.eval.offline` replays the symbolic thread on each labeled state. It tries rules in a policy's order, counts every try against the 66-try budget (skipped rules included), and applies the first match. On the 275 validation states, with rates fit on the training split:
+
+| Policy | Threads that find a move | Tries per thread | First move has positive gain | Mean gain per thread |
+|---|---|---|---|---|
+| uniform | 74.7% | 35.2 | 5.7% | 0.092 |
+| match rate, sampled | 94.2% | 5.9 | 6.9% | 0.107 |
+| match rate, greedy | 94.2% | 4.8 | 5.7% | 0.081 |
+| match rate + gain, sampled | 94.2% | 6.0 | 9.0% | 0.146 |
+| match rate + gain, greedy | 94.2% | 5.6 | 18.2% | 0.297 |
+| oracle (matched rules first, highest gain first) | 94.2% | 4.8 | 24.7% | 0.444 |
+
+The rest of the states (5.8%) have no matching rule at all. Two mirror-image rules that move an `rz` past the symbolic slot (rules 232 and 276) match 88% of training states and 94% of validation states. So a context-free policy already finds a move in every state where one exists, in about 5 tries. Context can only help with which move to apply. The gap between the best baseline and the oracle is 0.15 gain per thread, and that gap is what the GNN has to close. Stage 1 therefore picks checkpoints by mean gain per thread in this replay, not by recall@k.
+
 **Stage 1: supervised training (contextual bandit).**
 
 ```
@@ -151,8 +164,8 @@ for epoch in 1..E:
     loss = BCE(m_logit, batch.matched)
          + λ * Huber(gain[matched], -batch.delta_cost[matched])
     loss.backward(); clip_grad_norm(1.0); AdamW.step()   # lr 3e-4, wd 1e-2, cosine schedule
-  validate: match AUROC; recall@k of improving rules; NDCG of the ranking
-  checkpoint on best validation recall@k
+  validate: replay the thread on validation states (qpolicy.eval.offline); match AUROC
+  checkpoint on best validation mean gain per thread
 ```
 
 **Stage 2: iterate on the policy's own data.**
@@ -183,7 +196,7 @@ final_proj/
 │   ├── train/     train_supervised.py  iterate.py
 │   ├── serve/     server.py                       # ZeroMQ inference server
 │   ├── run/       qsymb.py                        # launches Java runs (collect / eval)
-│   └── eval/      run_eval.py  metrics.py  plots.py
+│   └── eval/      baselines.py  offline.py  run_eval.py  plots.py
 ├── configs/       model.yaml  train.yaml  collect.yaml  eval.yaml
 ├── schemas/       JSON Schemas for the run logs (the Java/Python contract)
 ├── scripts/slurm/ 00_pull_image … 06_densify (written); train, eval (to do)

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
+from torch import Tensor
 from torch_geometric.data import Data
 
 from qpolicy.data.qasm_graph import DEFAULT_VOCAB, GateVocab, circuit_from_qasm, to_data
@@ -34,6 +35,23 @@ SPLITS_JSON = Path(__file__).resolve().parents[3] / "splits" / "splits.json"
 class LabeledDataset:
     rules: RuleSet
     examples: dict[Split, list[Data]]
+
+
+@dataclass(frozen=True)
+class Targets:
+    """The per-rule targets of several examples, each of shape `[num_states, num_rules]`."""
+
+    match: Tensor
+    gain: Tensor
+    gain_mask: Tensor
+
+    @classmethod
+    def of(cls, examples: list[Data]) -> Targets:
+        return cls(
+            match=torch.cat([d.match for d in examples]).bool(),
+            gain=torch.cat([d.gain for d in examples]),
+            gain_mask=torch.cat([d.gain_mask for d in examples]),
+        )
 
 
 def load_assignment(path: Path = SPLITS_JSON) -> dict[str, Split]:
@@ -102,14 +120,12 @@ def summary(dataset: LabeledDataset) -> str:
         if not items:
             lines.append(f"{split.value}: 0 states")
             continue
-        match = torch.cat([d.match for d in items])
-        mask = torch.cat([d.gain_mask for d in items])
-        gain = torch.cat([d.gain for d in items])[mask]
+        t = Targets.of(items)
         circuits = Counter(d.circuit for d in items)
         lines.append(
             f"{split.value}: {len(items)} states from {len(circuits)} circuits, "
-            f"{int(match.sum())} matches ({match.mean().item():.2%} of rule checks), "
-            f"{int(mask.sum())} known gains, {int((gain > 0).sum())} positive"
+            f"{int(t.match.sum())} matches ({t.match.float().mean().item():.2%} of rule checks), "
+            f"{int(t.gain_mask.sum())} known gains, {int((t.gain[t.gain_mask] > 0).sum())} positive"
         )
     return "\n".join(lines)
 

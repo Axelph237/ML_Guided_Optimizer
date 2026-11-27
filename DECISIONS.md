@@ -104,3 +104,9 @@ This file records each project decision, why it was made, and who made it. New d
 
     Independent. Current.
 49. **Collect and label the validation circuits before Stage 1** (Nov 27). c1 and m1 covered only training circuits, so `05_collect.sh` gained a split argument, and campaigns `v1` were run on the validation split. With user: the assistant recommended it and the user ran it. Current.
+
+## Baselines and evaluation
+
+50. **Offline replay of the symbolic thread** (Nov 27). `qpolicy.eval.offline` tries rules in a policy's order on each labeled state, counts every try against the thread's budget of $0.2 \times 330 = 66$, counts rules skipped for missing gates as tries (the Java loop does), and applies the first match. A match whose gain is unknown counts as gain 0. Policies are sampled with the same sampler the GNN will use. Independent. Current.
+51. **Context-free baselines** (Nov 27). Match rate (smoothed with one pseudo-count on each side) and match rate plus mean gain (shrunk toward 0 by one pseudo-match), each sampled and greedy, fit on the training split only. An oracle that applies the highest-gain match gives the ceiling. Independent. Current.
+52. **Checkpoint on gain, not recall** (Nov 27). The match-rate baseline finds a move in 94.2% of validation states, which is every state that has one, in about 5 tries. Only the choice of move is left for context to improve, so Stage 1 selects checkpoints by mean gain per thread in the replay. This replaces recall@k from decision 22. Independent. Current.
