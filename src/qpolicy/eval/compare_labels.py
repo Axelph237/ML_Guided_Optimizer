@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
-from qpolicy.data.dataset import label_files, source_logs
-from qpolicy.data.schema import RuleHit, RuleId, StateHash, StateLabels, load_labels, load_run_dir
+from qpolicy.data.dataset import labeled_runs
+from qpolicy.data.schema import RuleHit, RuleId, StateHash, StateLabels
 
 
 @dataclass(frozen=True)
@@ -51,15 +51,12 @@ def mode_of(lab: StateLabels) -> str:
 
 
 def load_campaign(root: Path) -> Campaign:
-    logs = source_logs(root)
     labels: dict[StateHash, StateLabels] = {}
     modes: set[str] = set()
-    for rel, files in label_files(root).items():
-        run = load_run_dir(logs / rel)
-        for f in files:
-            for lab in load_labels(f, run):
-                labels[lab.state.thread.state_hash] = lab
-                modes.add(mode_of(lab))
+    for _, run_labels in labeled_runs(root):
+        for lab in run_labels:
+            labels[lab.state.thread.state_hash] = lab
+            modes.add(mode_of(lab))
     if len(modes) != 1:
         raise ValueError(f"{root} mixes labeling modes {sorted(modes)}")
     return Campaign(root.name.removeprefix("densify_"), modes.pop(), labels)
@@ -85,6 +82,16 @@ def spearman(a: list[float], b: list[float]) -> float | None:
     if len(set(ra)) < 2 or len(set(rb)) < 2:
         return None
     return statistics.correlation(ra, rb)
+
+
+def best_agreement(a: list[float], b: list[float]) -> tuple[float, float] | None:
+    """How likely a's best move (one of its ties, uniformly) is among b's best moves, and the same for a uniformly
+    random move. None when a ranks every move the same."""
+    if max(a) == min(a):
+        return None
+    b_best = {i for i, x in enumerate(b) if x == max(b)}
+    a_best = [i for i, x in enumerate(a) if x == max(a)]
+    return sum(i in b_best for i in a_best) / len(a_best), len(b_best) / len(b)
 
 
 @dataclass(frozen=True)
@@ -113,6 +120,22 @@ def rollout_noise(lab: StateLabels) -> Noise | None:
     return Noise(statistics.pstdev([statistics.mean(d) for d in diffs]), (within / n) ** 0.5, identical)
 
 
+def split_half(lab: StateLabels) -> tuple[list[float], list[float]] | None:
+    """Each accepted arm's rollout gain from the first half of the seeds, and from the second half."""
+    if lab.rollouts is None or len(lab.rollouts.seeds) < 2:
+        return None
+    base = lab.rollouts.base.costs
+    half = len(base) // 2
+    arms = [r.rollout.costs for r in lab.rules if isinstance(r, RuleHit) and r.rollout is not None]
+    if len(arms) < 2:
+        return None
+
+    def gains(rows: slice) -> list[float]:
+        return [statistics.mean(b[-1] - a[-1] for b, a in zip(base[rows], arm[rows])) for arm in arms]
+
+    return gains(slice(0, half)), gains(slice(half, None))
+
+
 def seconds(lab: StateLabels) -> float:
     ms = sum(r.wall_ms for r in lab.rules)
     if lab.rollouts is not None:
@@ -133,6 +156,17 @@ def describe(c: Campaign) -> list[str]:
     if gains:
         lines.append(f"  gain over accepted moves: mean {statistics.mean(gains):.2f}, "
                      f"{sum(g > 0 for g in gains)}/{len(gains)} positive, {sum(g < 0 for g in gains)} negative")
+    halves = [h for lab in c.labels.values() if (h := split_half(lab)) is not None]
+    if halves:
+        rhos = [r for a, b in halves if (r := spearman(a, b)) is not None]
+        best = [x for a, b in halves if (x := best_agreement(a, b)) is not None]
+        line = "  split-half (first vs second half of the seeds):"
+        if rhos:
+            line += f" rank correlation within states mean {statistics.mean(rhos):.2f} over {len(rhos)} states;"
+        if best:
+            line += (f" best move agrees in {sum(p for p, _ in best):.1f}/{len(best)} states "
+                     f"(chance {sum(q for _, q in best):.1f})")
+        lines.append(line)
     noise = [n for lab in c.labels.values() if (n := rollout_noise(lab)) is not None]
     if noise:
         lines.append(f"  spread of arm means {statistics.mean(n.between for n in noise):.2f} vs seed noise alone "
@@ -146,7 +180,7 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
     pooled_a: list[float] = []
     pooled_b: list[float] = []
     per_state: list[float] = []
-    top = top_n = 0
+    best: list[tuple[float, float]] = []
     for h in shared:
         la, lb = a.labels[h], b.labels[h]
         pairs = [(ga, gb) for r in a.arms(la)
@@ -158,9 +192,8 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
         pooled_b += ys
         if (rho := spearman(xs, ys)) is not None:
             per_state.append(rho)
-        if max(xs) > min(xs):
-            top_n += 1
-            top += ys[xs.index(max(xs))] == max(ys)
+        if (x := best_agreement(xs, ys)) is not None:
+            best.append(x)
     head = f"{a.name} vs {b.name}: {len(shared)} shared states, {len(pooled_a)} moves with both gains"
     if not pooled_a:
         return [head]
@@ -169,8 +202,9 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
     if per_state:
         corr += f", within states mean {statistics.mean(per_state):.2f} over {len(per_state)} states"
     lines = [head, corr]
-    if top_n:
-        lines.append(f"  {a.name}'s best move is also {b.name}'s best in {top}/{top_n} states")
+    if best:
+        lines.append(f"  {a.name}'s best move is also {b.name}'s best in {sum(p for p, _ in best):.1f}/{len(best)} states "
+                     f"(chance {sum(q for _, q in best):.1f})")
     return lines
 
 

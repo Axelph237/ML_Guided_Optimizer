@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import warnings
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -30,7 +31,8 @@ from torch import Tensor
 from torch_geometric.data import Data
 
 from qpolicy.data.qasm_graph import DEFAULT_VOCAB, GateVocab, circuit_from_qasm, to_data
-from qpolicy.data.schema import RuleHit, RuleId, RuleSet, RunDir, StateLabels, load_labels, load_run_dir
+from qpolicy.data.schema import (RuleHit, RuleId, RuleSet, RunDir, StateLabels, load_labels, load_run_dir,
+                                 merge_seed_shards)
 from qpolicy.data.splits import Split
 
 SPLITS_JSON = Path(__file__).resolve().parents[3] / "splits" / "splits.json"
@@ -80,11 +82,14 @@ def source_logs(densify_dir: Path) -> Path:
 
 
 def labeled_runs(densify_dir: Path) -> Iterator[tuple[RunDir, tuple[StateLabels, ...]]]:
-    """Every labeled run of a densify campaign, loaded against its source run."""
+    """Every labeled run of a densify campaign, loaded against its source run, with seed shards merged."""
     logs = source_logs(densify_dir)
     for rel, files in label_files(densify_dir).items():
         run = load_run_dir(logs / rel)
-        yield run, tuple(lab for f in files for lab in load_labels(f, run))
+        merged = merge_seed_shards(lab for f in files for lab in load_labels(f, run))
+        if merged.disagreeing:
+            warnings.warn(f"{rel}: dropped {len(merged.disagreeing)} states whose seed shards matched different rules")
+        yield run, merged.labels
 
 
 def gain_source(labels: StateLabels, horizon: int | None = None) -> str:

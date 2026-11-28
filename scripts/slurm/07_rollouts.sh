@@ -7,13 +7,17 @@
 #   tree        deterministic two-move lookahead (no long rules, fixed window);
 #               seeds and horizon are ignored
 # Run on a login node from the project root:
-#   bash scripts/slurm/07_rollouts.sh <collect_name> <name> <mode> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]
-# Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 12:00:00 per task.
+#   bash scripts/slurm/07_rollouts.sh <collect_name> <name> <mode> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time] [seed_shards]
+# Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 12:00:00 per task, 1 seed shard.
+# seed_shards splits each state's seeds over that many processes, so wall time
+# shrinks with it while total CPU time stays the same. It must divide seeds;
+# tree mode ignores it. At most MAX_PARALLEL tasks (default 20) run at once:
+#   MAX_PARALLEL=64 bash scripts/slurm/07_rollouts.sh ...
 # Campaigns with the same collect_name, states_per_run, max_runs and max_gates
 # label the same states, so modes can be compared state by state.
 # Smoke test: bash scripts/slurm/07_rollouts.sh v1 rsmoke stochastic 1 2 5 5
 set -euo pipefail
-USAGE="usage: 07_rollouts.sh <collect_name> <name> <stochastic|reseed|tree> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]"
+USAGE="usage: 07_rollouts.sh <collect_name> <name> <stochastic|reseed|tree> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time] [seed_shards]"
 SRC="runs/collect_${1:?$USAGE}"
 DST="runs/densify_${2:?$USAGE}"
 MODE="${3:?$USAGE}"
@@ -23,9 +27,12 @@ HORIZON="${6:-10}"
 MAX_RUNS="${7:-0}"
 MAX_GATES="${8:-5000}"
 TIME="${9:-12:00:00}"
+SEED_SHARDS="${10:-1}"
 case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochastic, reseed or tree" >&2; exit 1 ;; esac
+[ "$MODE" != tree ] || SEED_SHARDS=1
+[ $(( SEEDS % SEED_SHARDS )) -eq 0 ] || { echo "FATAL: seed_shards ($SEED_SHARDS) must divide seeds ($SEEDS)" >&2; exit 1; }
 PER_TASK=5
-MAX_PARALLEL=20
+MAX_PARALLEL="${MAX_PARALLEL:-20}"
 
 [ -d "$SRC/logs" ] || { echo "FATAL: $SRC/logs not found" >&2; exit 1; }
 [ ! -e "$DST" ] || { echo "FATAL: $DST already exists; pick a new name" >&2; exit 1; }
@@ -43,10 +50,13 @@ else
   runs=("${all[@]}")
 fi
 
-# One unit per (run, shard), dealt round-robin so each task mixes large and small runs.
+# One unit per (run, state shard, seed shard), dealt round-robin so each task
+# mixes large and small runs.
 units=()
 for ((s = 0; s < STATES; s++)); do
-  for r in "${runs[@]}"; do units+=("$r $s"); done
+  for ((k = 0; k < SEED_SHARDS; k++)); do
+    for r in "${runs[@]}"; do units+=("$r $s $k"); done
+  done
 done
 chunks=$(( (${#units[@]} + PER_TASK - 1) / PER_TASK ))
 : > "$DST/tasks.txt"
@@ -55,11 +65,11 @@ for ((k = 0; k < chunks; k++)); do
   for ((i = k; i < ${#units[@]}; i += chunks)); do echo "${units[$i]}"; done > "$list"
   echo "$list" >> "$DST/tasks.txt"
 done
-printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
-  "$SRC" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
+printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nseed_shards=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
+  "$SRC" "$MODE" "$STATES" "$SEEDS" "$SEED_SHARDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
   "$(git -C third_party/qsymb rev-parse HEAD)" > "$DST/campaign.txt"
 
 BUILD=$(sbatch --parsable scripts/slurm/05a_build_jar.sbatch "$DST")
 ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((chunks - 1))%"$MAX_PARALLEL" --time="$TIME" \
-  scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES")
+  scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES" "$SEED_SHARDS")
 echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks, build job $BUILD, array job $ARRAY"

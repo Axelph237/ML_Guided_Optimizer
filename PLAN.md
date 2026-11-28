@@ -184,6 +184,8 @@ With single-burst gain labels, a context-free policy is within 0.03 gain per thr
 - `reseed` keeps the rollouts but reseeds every iteration from the seed and the step, so arms draw the same numbers at the same step.
 - `tree` drops the randomness instead. It skips long rules and ILP, fixes the chunk window, and expands two symbolic moves, each followed by a burst at the run's depth schedule. A move's label is the best cost within two moves. It has no noise, but it describes a simplified optimizer, so it is only useful if its rankings agree with the real optimizer's.
 
+**What the comparison showed** (19 states of v1, 4 seeds, $H = 5$). Reseeding did not reduce the noise. The stochastic and reseeded campaigns pick the same best move in 4.7 of 12 states (chance 2.5), so at 4 seeds a rollout label is mostly noise. The tree's best move matched the stochastic campaign's in 9.0 of 12 states (chance 5.9), and its one-move gain, which equals the burst gain, matched slightly better (9.7). The tree cost about a fifth as much. In 7 of 19 states no move changed anything. The tree campaign also matched a slightly different set of rules than the two rollout campaigns in 10 of 19 states, while those two matched identically; the cause is not yet known. A 16-seed stochastic campaign on the same states, split across processes, is the reference that decides whether the cheap labels are good enough.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.

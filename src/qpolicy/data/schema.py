@@ -9,12 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from functools import cache, cached_property
 from pathlib import Path
-from typing import Any, Literal, NewType
+from typing import Any, Iterable, Literal, NewType
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -585,3 +585,60 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
             raise RunDirError(path, lineno, f"rollout horizon {rollouts.horizon} differs from the file's first line")
         out.append(StateLabels(state, base, tuple(rules), rollouts, tree))
     return tuple(out)
+
+
+@dataclass(frozen=True)
+class MergedLabels:
+    labels: tuple[StateLabels, ...]
+    disagreeing: tuple[StateHash, ...]
+    """States whose seed shards matched different rules, left out of `labels`."""
+
+
+def _match_signature(lab: StateLabels) -> tuple[object, ...]:
+    return tuple(r.outcome if isinstance(r, RuleMiss) else (r.cost_after, r.rollout is not None) for r in lab.rules)
+
+
+def _join_arms(arms: list[RolloutArm]) -> RolloutArm:
+    return RolloutArm(tuple(row for a in arms for row in a.costs), sum(a.wall_ms for a in arms))
+
+
+def merge_seed_shards(labels: Iterable[StateLabels]) -> MergedLabels:
+    """Join the seed shards of each state (Densify -seedshard) into one labeling with all of their seeds.
+
+    A state labeled once passes through. Shards must be rollout labelings with the same horizon and reseed flag and
+    disjoint seeds. Shards that matched different rules cannot be paired seed by seed, so the state is dropped and
+    reported in `disagreeing`. Match times add up, since every shard repeats the matching.
+    """
+    groups: dict[StateHash, list[StateLabels]] = {}
+    for lab in labels:
+        groups.setdefault(lab.state.thread.state_hash, []).append(lab)
+    out: list[StateLabels] = []
+    disagreeing: list[StateHash] = []
+    for h, parts in groups.items():
+        if len(parts) == 1:
+            out.append(parts[0])
+            continue
+        if any(p.rollouts is None for p in parts):
+            raise ValueError(f"state {h} is labeled {len(parts)} times and not as rollout seed shards")
+        first = parts[0].rollouts
+        assert first is not None
+        if any(p.rollouts.horizon != first.horizon or p.rollouts.reseed != first.reseed for p in parts):
+            raise ValueError(f"seed shards of state {h} differ in horizon or reseed")
+        seeds = tuple(seed for p in parts for seed in p.rollouts.seeds)
+        if len(set(seeds)) != len(seeds):
+            raise ValueError(f"seed shards of state {h} repeat a seed")
+        if len({_match_signature(p) for p in parts}) != 1:
+            disagreeing.append(h)
+            continue
+        rules: list[RuleMiss | RuleHit] = []
+        for i, r in enumerate(parts[0].rules):
+            walls = sum(p.rules[i].wall_ms for p in parts)
+            if isinstance(r, RuleMiss):
+                rules.append(replace(r, wall_ms=walls))
+            else:
+                arms = [p.rules[i].rollout for p in parts]
+                rollout = None if r.rollout is None else _join_arms(arms)
+                rules.append(replace(r, wall_ms=walls, rollout=rollout))
+        rollouts = replace(first, seeds=seeds, base=_join_arms([p.rollouts.base for p in parts]))
+        out.append(replace(parts[0], rules=tuple(rules), rollouts=rollouts))
+    return MergedLabels(tuple(out), tuple(disagreeing))

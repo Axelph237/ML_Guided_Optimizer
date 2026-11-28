@@ -10,7 +10,8 @@ from collections import Counter
 from pathlib import Path
 
 from qpolicy.data.dataset import label_files, source_logs
-from qpolicy.data.schema import MatchOutcome, RuleHit, RuleId, RunDirError, StateLabels, load_labels, load_run_dir
+from qpolicy.data.schema import (MatchOutcome, RuleHit, RuleId, RunDirError, StateLabels, load_labels, load_run_dir,
+                                 merge_seed_shards)
 
 
 def state_seconds(lab: StateLabels) -> float:
@@ -50,11 +51,14 @@ def main(root: Path) -> int:
     for rel, files in runs.items():
         try:
             run = load_run_dir(logs / rel)
-            labels = [lab for f in files for lab in load_labels(f, run)]
-        except RunDirError as exc:
+            merged = merge_seed_shards(lab for f in files for lab in load_labels(f, run))
+        except (RunDirError, ValueError) as exc:
             bad += 1
             print(f"FAIL {rel}: {exc}")
             continue
+        labels = merged.labels
+        if merged.disagreeing:
+            print(f"WARN {rel}: dropped {len(merged.disagreeing)} states whose seed shards matched different rules")
         hits = 0
         for lab in labels:
             state_s.append(state_seconds(lab))

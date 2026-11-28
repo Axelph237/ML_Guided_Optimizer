@@ -46,3 +46,16 @@ def test_a_campaign_must_use_one_mode(tmp_path: Path):
     root = _campaign(tmp_path, {"ibmnew/s1/tof_3": FIXTURE_ROLLOUT_LABELS, "ibmnew/s2/tof_3": FIXTURE_TREE_LABELS})
     with pytest.raises(ValueError, match="mixes labeling modes"):
         load_campaign(root)
+
+
+def test_split_half_and_best_agreement():
+    from qpolicy.eval.compare_labels import best_agreement, split_half
+    lab = load_labels(FIXTURE_ROLLOUT_LABELS, load_run_dir(FIXTURE_RUN))[0]
+    rules = list(lab.rules)
+    rules[1] = replace(rules[1], rollout=RolloutArm(((5, 4), (5, 3)), 1))
+    rules[3] = replace(rules[3], rollout=RolloutArm(((5, 5), (5, 5)), 1))
+    halves = split_half(replace(lab, rules=tuple(rules), rollouts=replace(lab.rollouts, base=RolloutArm(((5, 5), (5, 5)), 1))))
+    assert halves == ([1.0, 0.0], [2.0, 0.0])
+    assert best_agreement([1.0, 0.0], [2.0, 0.0]) == (1.0, 0.5)
+    assert best_agreement([1.0, 1.0, 0.0], [0.0, 3.0, 3.0]) == (0.5, 2 / 3), "a's tie is split; one of two is b's best"
+    assert best_agreement([1.0, 1.0], [0.0, 1.0]) is None
