@@ -30,7 +30,8 @@ done
 # earlier campaign logged for each gate set. Plain python3 (3.6 on the login nodes) is enough.
 if [[ " $POLICIES " == *" ranked "* ]]; then
   for gs in $GATESETS; do
-    rules=$(find runs/collect_*/logs/"$gs" -name rules.json 2>/dev/null | head -1)
+    # -print -quit, not | head -1: head closing the pipe kills find, and pipefail then exits the script silently.
+    rules=$(find runs/collect_*/logs/"$gs" -name rules.json -print -quit 2>/dev/null || true)
     if [ -z "$rules" ]; then echo "WARN: no logged rules.json for $gs; ranking not checked" >&2; continue; fi
     python3 - "$RANKING" "$rules" <<'PY' || { echo "FATAL: $RANKING does not fit $rules" >&2; exit 1; }
 import json, sys
