@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from qpolicy.eval.online import load_runs, report
+from qpolicy.eval.online import load_campaigns, load_runs, report
 
 
 def _log(root: Path, policy: str, seed: int, circuit: str, original: int, progress: list[tuple[float, int]],
@@ -44,3 +44,14 @@ def test_report_pairs_policies_by_circuit(tmp_path: Path):
     assert head.startswith("ranked vs uniform")
     assert "fewer gates on 2, more on 0, equal on 0 of 2 circuits" in head
     assert "final two-qubit gates -1.5000 +- 0.5000" in head
+
+
+def test_a_rerun_campaign_replaces_unfinished_runs(tmp_path: Path):
+    first, rerun = tmp_path / "first", tmp_path / "rerun"
+    _log(first, "uniform", 1, "a", 20, [], 18)
+    _log(first, "ranked", 1, "a", 20, [], None)
+    _log(rerun, "ranked", 1, "a", 20, [(10.0, 16)], 16)
+    runs, unfinished = load_campaigns([first, rerun])
+    assert sorted(r.policy for r in runs) == ["ranked", "uniform"] and unfinished == []
+    with pytest.raises(ValueError, match="more than one campaign"):
+        load_campaigns([rerun, rerun])

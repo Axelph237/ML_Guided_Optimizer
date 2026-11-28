@@ -1,6 +1,9 @@
 """Compare policies from a live evaluation campaign (scripts/slurm/08_online_eval.sh).
 
-Usage: uv run python -m qpolicy.eval.online runs/eval_<name> [--baseline uniform]
+Usage: uv run python -m qpolicy.eval.online runs/eval_<name> [runs/eval_<other> ...] [--baseline uniform]
+
+Several campaigns combine, so a policy rerun in its own campaign compares with another campaign's baseline. A run
+that finished in one campaign replaces the same (policy, gate set, seed, circuit) left unfinished in another.
 
 Each run's optimizer log gives its starting two-qubit count, every improvement with its time, and its final count.
 Policies are compared circuit by circuit: for each circuit, a policy's result is its mean over seeds, and the
@@ -73,6 +76,25 @@ def load_runs(campaign: Path) -> tuple[list[Run], list[Path]]:
     return runs, unfinished
 
 
+def load_campaigns(campaigns: list[Path]) -> tuple[list[Run], list[Path]]:
+    runs: list[Run] = []
+    unfinished: list[Path] = []
+    for c in campaigns:
+        r, u = load_runs(c)
+        runs += r
+        unfinished += u
+    keys = [(r.policy, r.gateset, r.seed, r.circuit) for r in runs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("the same (policy, gate set, seed, circuit) finished in more than one campaign")
+    done = set(keys)
+
+    def key(log: Path) -> tuple[str, str, str, str]:
+        d = log.parent
+        return d.parts[-4], d.parts[-3], d.parts[-2].removeprefix("s"), d.name
+
+    return runs, [log for log in unfinished if key(log) not in done]
+
+
 def by_circuit(runs: list[Run], value) -> dict[str, dict[tuple[str, str], float]]:
     """policy -> (gateset, circuit) -> mean over seeds of `value(run)`."""
     acc: dict[str, dict[tuple[str, str], list[float]]] = defaultdict(lambda: defaultdict(list))
@@ -121,12 +143,12 @@ def report(runs: list[Run], unfinished: list[Path], baseline: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("campaign", type=Path)
+    parser.add_argument("campaigns", type=Path, nargs="+")
     parser.add_argument("--baseline", default="uniform")
     args = parser.parse_args()
-    runs, unfinished = load_runs(args.campaign)
+    runs, unfinished = load_campaigns(args.campaigns)
     if not runs:
-        print(f"no finished runs under {args.campaign / 'out'}")
+        print("no finished runs")
         return 1
     print("\n".join(report(runs, unfinished, args.baseline)))
     for log in unfinished:

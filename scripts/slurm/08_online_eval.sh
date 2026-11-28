@@ -26,6 +26,23 @@ TIME_MIN=$(( TIMEOUT_S / 60 + 20 ))
 for p in $POLICIES; do
   case "$p" in uniform|ranked) ;; *) echo "FATAL: unknown policy $p" >&2; exit 1 ;; esac
 done
+# A ranked run dies at startup if its ranking does not fit the run's rules, so check it first against a rule set an
+# earlier campaign logged for each gate set. Plain python3 (3.6 on the login nodes) is enough.
+if [[ " $POLICIES " == *" ranked "* ]]; then
+  for gs in $GATESETS; do
+    rules=$(find runs/collect_*/logs/"$gs" -name rules.json 2>/dev/null | head -1)
+    if [ -z "$rules" ]; then echo "WARN: no logged rules.json for $gs; ranking not checked" >&2; continue; fi
+    python3 - "$RANKING" "$rules" <<'PY' || { echo "FATAL: $RANKING does not fit $rules" >&2; exit 1; }
+import json, sys
+ranking, rules = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))["rules"]
+ids, keys = ranking["rule_ids"], ranking["rule_keys"]
+assert len(ids) == len(keys) == len(set(ids)), "rule_ids and rule_keys must pair up without repeats"
+bad = [i for i, k in zip(ids, keys) if not 0 <= i < len(rules) or rules[i]["key"] != k]
+assert not bad, "rule ids whose key does not match: %s" % bad[:5]
+print("ranking fits %s (%d rules)" % (sys.argv[2], len(rules)))
+PY
+  done
+fi
 mkdir -p "$CAMPAIGN/lists" runs/slurm
 cp "$RANKING" "$CAMPAIGN/ranking.json"
 
