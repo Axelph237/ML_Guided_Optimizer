@@ -8,10 +8,6 @@ dependencies = [
     "torch_geometric>=2.5",
     "qiskit>=1.0",
     "numpy",
-    "pandas",
-    "pyarrow",
-    "pyzmq",
-    "pyyaml",
     "jsonschema>=4.18",
 ]
 

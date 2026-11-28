@@ -1,6 +1,6 @@
 # Results
 
-This file collects the project's main findings and ties each one to the campaign, seeds and Slurm job that produced it. [PLAN.md](PLAN.md) has the full narrative and [DECISIONS.md](DECISIONS.md) the reasoning behind each step.
+This file collects the project's main findings and ties each one to the campaign, seeds and Slurm job that produced it. [PLAN.md](PLAN.md) describes the system's design and [DECISIONS.md](DECISIONS.md) the reasoning behind each step.
 
 ## Summary
 
