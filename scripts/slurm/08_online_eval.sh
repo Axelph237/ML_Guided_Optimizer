@@ -5,6 +5,8 @@
 # circuit by circuit. Run on a login node from the project root:
 #   bash scripts/slurm/08_online_eval.sh <name> <ranking.json> [policies] [seeds] [timeout_s] [split] [gatesets]
 # Defaults: policies "uniform ranked", seeds "1 2 3 4 5", timeout 600, split val, gatesets ibmnew.
+# A policy named ranked-<label> also runs the ranking, under its own name, so a
+# second ranking compares with earlier campaigns without colliding with "ranked".
 # The ranking file comes from python -m qpolicy.eval.ranking and is copied into
 # the campaign. Analyze with: uv run python -m qpolicy.eval.online runs/eval_<name>
 set -euo pipefail
@@ -24,11 +26,11 @@ TIME_MIN=$(( TIMEOUT_S / 60 + 20 ))
 [ -f "splits/$SPLIT.txt" ] || { echo "FATAL: splits/$SPLIT.txt not found" >&2; exit 1; }
 [ ! -e "$CAMPAIGN" ] || { echo "FATAL: $CAMPAIGN already exists; pick a new name" >&2; exit 1; }
 for p in $POLICIES; do
-  case "$p" in uniform|ranked) ;; *) echo "FATAL: unknown policy $p" >&2; exit 1 ;; esac
+  case "$p" in uniform|ranked|ranked-*) ;; *) echo "FATAL: unknown policy $p" >&2; exit 1 ;; esac
 done
 # A ranked run dies at startup if its ranking does not fit the run's rules, so check it first against a rule set an
 # earlier campaign logged for each gate set. Plain python3 (3.6 on the login nodes) is enough.
-if [[ " $POLICIES " == *" ranked "* ]]; then
+if [[ " $POLICIES " == *" ranked"* ]]; then
   for gs in $GATESETS; do
     # -print -quit, not | head -1: head closing the pipe kills find, and pipefail then exits the script silently.
     rules=$(find runs/collect_*/logs/"$gs" -name rules.json -print -quit 2>/dev/null || true)
