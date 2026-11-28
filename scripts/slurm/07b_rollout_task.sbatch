@@ -2,13 +2,14 @@
 #SBATCH --job-name=qsymb-rollout
 #SBATCH --output=runs/slurm/%x_%A_%a.out
 #SBATCH --time=12:00:00
-#SBATCH --cpus-per-task=10
-#SBATCH --mem=96G
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=16G
 #SBATCH --partition=caslake
 #SBATCH --account=mpcs56430
 #SBATCH --mail-type=END,FAIL
-# One array task: runs up to 5 rollout units in parallel. 07_rollouts.sh
-# overrides --time. Submitted by 07_rollouts.sh.
+# One array task: runs its units (one line each of its task list) in parallel.
+# Submitted by 07_rollouts.sh and 07c_retry.sh, which set --time, --cpus-per-task
+# and --mem.
 source scripts/slurm/env.sh
 USAGE="usage: 07b_rollout_task.sbatch <densify dir> <mode> <states_per_run> <seeds> <horizon> <max_gates> <seed_shards>"
 DST="${1:?$USAGE}"

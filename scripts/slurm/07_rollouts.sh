@@ -1,7 +1,11 @@
 #!/bin/bash
 # Submits a lookahead densify campaign over the run directories of a collection
-# campaign: one build job, then an array where each task runs 5 units in
-# parallel. A unit is one Java process that labels one state of one run. Modes:
+# campaign: one build job, then an array of tasks. A unit is one Java process
+# that labels one state of one run, and each task runs PER_TASK units (default
+# 1) in parallel, with 2 CPUs and MEM_PER_UNIT GB (default 16) per unit. Small
+# tasks start sooner on the shared partition. Measured peaks are 7 to 9 GB per
+# unit, more for the largest circuits; rerun tasks that run out of memory with
+# 07c_retry.sh. Modes:
 #   stochastic  rollouts of the optimizer itself after every accepted match
 #   reseed      the same rollouts, reseeded every iteration so arms share luck
 #   tree        deterministic two-move lookahead (no long rules, fixed window);
@@ -11,8 +15,8 @@
 # Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 12:00:00 per task, 1 seed shard.
 # seed_shards splits each state's seeds over that many processes, so wall time
 # shrinks with it while total CPU time stays the same. It must divide seeds;
-# tree mode ignores it. At most MAX_PARALLEL tasks (default 20) run at once:
-#   MAX_PARALLEL=64 bash scripts/slurm/07_rollouts.sh ...
+# tree mode ignores it. At most MAX_PARALLEL tasks (default 1000) run at once.
+# Example: PER_TASK=1 MEM_PER_UNIT=16 MAX_PARALLEL=1000 bash scripts/slurm/07_rollouts.sh ...
 # Campaigns with the same collect_name, states_per_run, max_runs and max_gates
 # label the same states, so modes can be compared state by state.
 # Smoke test: bash scripts/slurm/07_rollouts.sh v1 rsmoke stochastic 1 2 5 5
@@ -31,8 +35,11 @@ SEED_SHARDS="${10:-1}"
 case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochastic, reseed or tree" >&2; exit 1 ;; esac
 [ "$MODE" != tree ] || SEED_SHARDS=1
 [ $(( SEEDS % SEED_SHARDS )) -eq 0 ] || { echo "FATAL: seed_shards ($SEED_SHARDS) must divide seeds ($SEEDS)" >&2; exit 1; }
-PER_TASK=5
-MAX_PARALLEL="${MAX_PARALLEL:-20}"
+PER_TASK="${PER_TASK:-1}"
+MEM_PER_UNIT="${MEM_PER_UNIT:-16}"
+MAX_PARALLEL="${MAX_PARALLEL:-1000}"
+CPUS=$(( 2 * PER_TASK ))
+MEM="$(( MEM_PER_UNIT * PER_TASK ))G"
 
 [ -d "$SRC/logs" ] || { echo "FATAL: $SRC/logs not found" >&2; exit 1; }
 [ ! -e "$DST" ] || { echo "FATAL: $DST already exists; pick a new name" >&2; exit 1; }
@@ -65,11 +72,12 @@ for ((k = 0; k < chunks; k++)); do
   for ((i = k; i < ${#units[@]}; i += chunks)); do echo "${units[$i]}"; done > "$list"
   echo "$list" >> "$DST/tasks.txt"
 done
-printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nseed_shards=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
-  "$SRC" "$MODE" "$STATES" "$SEEDS" "$SEED_SHARDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
+printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nseed_shards=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nper_task=%s\nmem_per_unit=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
+  "$SRC" "$MODE" "$STATES" "$SEEDS" "$SEED_SHARDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$PER_TASK" "$MEM_PER_UNIT" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
   "$(git -C third_party/qsymb rev-parse HEAD)" > "$DST/campaign.txt"
 
 BUILD=$(sbatch --parsable scripts/slurm/05a_build_jar.sbatch "$DST")
 ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((chunks - 1))%"$MAX_PARALLEL" --time="$TIME" \
+  --cpus-per-task="$CPUS" --mem="$MEM" \
   scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES" "$SEED_SHARDS")
-echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks, build job $BUILD, array job $ARRAY"
+echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks of $CPUS CPUs and $MEM, build job $BUILD, array job $ARRAY"
