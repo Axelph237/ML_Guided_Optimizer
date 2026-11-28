@@ -4,7 +4,7 @@
 
 # Quell
 
-Quell learns which rewrite rule to try next inside [Qsymb](https://github.com/VeriGu/QSymb), an optimizer that reduces the gate count of quantum circuits. It is a course final project.
+Quell learns which rewrite rule to try next inside [Qsymb](https://github.com/VeriGu/QSymb), an optimizer that reduces the gate count of quantum circuits. It is a course final project, and a great Wordle word :)
 
 ## The problem and the idea
 
