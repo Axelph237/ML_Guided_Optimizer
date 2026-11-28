@@ -1,0 +1,13 @@
+<!-- Logging for Densify processes: INFO and above. With no config, logback logs at DEBUG, and the symbolic
+     matcher's DEBUG dump of every canonicalized circuit made labeling logs about 1000 times larger than the labels.
+     Normal optimizer runs do not use this file. -->
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} -- %msg%n</pattern>
+    </encoder>
+  </appender>
+  <root level="INFO">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

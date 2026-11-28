@@ -42,3 +42,5 @@ export SBATCH_MAIL_USER=<your address>
 
 - `env.sh` loads `apptainer/1.4.1`, the newest of the versions RCC offers (1.1.4, 1.2.4, 1.4.1).
 - The overlay can be mounted read-write by only one job at a time. Only `02_kick_start.sbatch` mounts it read-write. Every other job mounts it read-only.
+
+Densify processes log at INFO through `logback-densify.xml`. Without it, logback logs at DEBUG, and the matcher's dump of every canonicalized circuit made each campaign's logs gigabytes against megabytes of labels. Campaigns from before this change still have large `densify*.log` files under `labels/`; delete them on RCC with `find runs/densify_* -name 'densify*.log' -delete` once a campaign is synced, and leave them out of syncs with `rsync -avz --exclude=image/ --exclude='densify*.log' ...`.

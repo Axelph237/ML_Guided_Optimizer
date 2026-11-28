@@ -12,6 +12,7 @@ case "$MODE" in
   tree) flags=(-tree) ;;
   *) echo "unknown mode $MODE" >&2; exit 1 ;;
 esac
+LOGBACK="$(cd "$(dirname "$0")" && pwd)/logback-densify.xml"
 cd /root
 fail=0
 pids=()
@@ -33,7 +34,7 @@ while read -r run shard seed_shard; do
     name="${shard}_s${seed_shard}"
     extra=(-seedshard "$seed_shard/$SEED_SHARDS")
   fi
-  java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -Dlongrule.reverse=true -cp "$DST/qsymb.jar" Densify \
+  java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -Dlongrule.reverse=true -Dlogback.configurationFile="$LOGBACK" -cp "$DST/qsymb.jar" Densify \
     -run "/project/$run" -out "$out/labels_$name.jsonl" -r "$r" -sr "$sr" \
     -states 1 -shard "$shard/$SHARDS" "${flags[@]}" ${extra[@]+"${extra[@]}"} -maxgates "$MAX_GATES" \
     > "$out/densify_$name.log" 2>&1 &

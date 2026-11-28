@@ -5,6 +5,7 @@
 #   densify_runs.sh <densify dir> <list> <states_per_run> <budget_s> <max_gates>
 set -u
 DST="$1"; LIST="$2"; STATES="$3"; BUDGET_S="$4"; MAX_GATES="$5"
+LOGBACK="$(cd "$(dirname "$0")" && pwd)/logback-densify.xml"
 cd /root
 fail=0
 pids=()
@@ -20,7 +21,7 @@ while read -r run; do
   esac
   out="$DST/labels/$rel"
   mkdir -p "$out"
-  java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -cp "$DST/qsymb.jar" Densify \
+  java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -Dlogback.configurationFile="$LOGBACK" -cp "$DST/qsymb.jar" Densify \
     -run "/project/$run" -out "$out/labels.jsonl" -r "$r" -sr "$sr" \
     -states "$STATES" -budget "$BUDGET_S" -maxgates "$MAX_GATES" -gain > "$out/densify.log" 2>&1 &
   pids+=($!)
