@@ -1,0 +1,50 @@
+#!/bin/bash
+# Submits a live evaluation: full optimizer runs of one split's circuits under
+# each policy, one run per array task (2 CPUs, 16 GB), with trajectory logging.
+# Every policy runs every circuit with the same seeds, so policies compare
+# circuit by circuit. Run on a login node from the project root:
+#   bash scripts/slurm/08_online_eval.sh <name> <ranking.json> [policies] [seeds] [timeout_s] [split] [gatesets]
+# Defaults: policies "uniform ranked", seeds "1 2 3 4 5", timeout 600, split val, gatesets ibmnew.
+# The ranking file comes from python -m qpolicy.eval.ranking and is copied into
+# the campaign. Analyze with: uv run python -m qpolicy.eval.online runs/eval_<name>
+set -euo pipefail
+USAGE="usage: 08_online_eval.sh <name> <ranking.json> [policies] [seeds] [timeout_s] [split] [gatesets]"
+CAMPAIGN="runs/eval_${1:?$USAGE}"
+RANKING="${2:?$USAGE}"
+POLICIES="${3:-uniform ranked}"
+SEEDS="${4:-1 2 3 4 5}"
+TIMEOUT_S="${5:-600}"
+SPLIT="${6:-val}"
+GATESETS="${7:-ibmnew}"
+MAX_PARALLEL="${MAX_PARALLEL:-1000}"
+# The run's own budget plus time for the JVM, rule loading and writing results.
+TIME_MIN=$(( TIMEOUT_S / 60 + 20 ))
+
+[ -f "$RANKING" ] || { echo "FATAL: $RANKING not found" >&2; exit 1; }
+[ -f "splits/$SPLIT.txt" ] || { echo "FATAL: splits/$SPLIT.txt not found" >&2; exit 1; }
+[ ! -e "$CAMPAIGN" ] || { echo "FATAL: $CAMPAIGN already exists; pick a new name" >&2; exit 1; }
+for p in $POLICIES; do
+  case "$p" in uniform|ranked) ;; *) echo "FATAL: unknown policy $p" >&2; exit 1 ;; esac
+done
+mkdir -p "$CAMPAIGN/lists" runs/slurm
+cp "$RANKING" "$CAMPAIGN/ranking.json"
+
+: > "$CAMPAIGN/tasks.txt"
+while read -r b; do
+  [ -n "$b" ] || continue
+  echo "$b" > "$CAMPAIGN/lists/$b.txt"
+  for gs in $GATESETS; do
+    for seed in $SEEDS; do
+      for p in $POLICIES; do echo "$p $gs $seed $b" >> "$CAMPAIGN/tasks.txt"; done
+    done
+  done
+done < "splits/$SPLIT.txt"
+NTASKS=$(wc -l < "$CAMPAIGN/tasks.txt")
+printf 'policies=%s\nseeds=%s\ntimeout_s=%s\nsplit=%s\ngatesets=%s\nranking=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
+  "$POLICIES" "$SEEDS" "$TIMEOUT_S" "$SPLIT" "$GATESETS" "$RANKING" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
+  "$(git -C third_party/qsymb rev-parse HEAD)" > "$CAMPAIGN/campaign.txt"
+
+BUILD=$(sbatch --parsable scripts/slurm/05a_build_jar.sbatch "$CAMPAIGN")
+ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((NTASKS - 1))%"$MAX_PARALLEL" \
+  --time="$TIME_MIN" scripts/slurm/08b_eval_task.sbatch "$CAMPAIGN" "$TIMEOUT_S")
+echo "eval $CAMPAIGN: $NTASKS runs of ${TIMEOUT_S}s (policies: $POLICIES), build job $BUILD, array job $ARRAY"

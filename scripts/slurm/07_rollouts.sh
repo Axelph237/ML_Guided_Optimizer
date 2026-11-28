@@ -16,7 +16,9 @@
 # shard per seed (one seed per process).
 # seed_shards splits each state's seeds over that many processes, so wall time
 # shrinks with it while total CPU time stays the same. It must divide seeds;
-# tree mode ignores it. At most MAX_PARALLEL tasks (default 1000) run at once.
+# tree mode ignores it. At most MAX_PARALLEL tasks (default 1000) of each array
+# run at once. Campaigns with more than MAX_ARRAY tasks (default 1000, Slurm's
+# usual array limit) are submitted as several arrays, listed in arrays.txt.
 # Example: PER_TASK=1 MEM_PER_UNIT=16 MAX_PARALLEL=1000 bash scripts/slurm/07_rollouts.sh ...
 # Campaigns with the same collect_name, states_per_run, max_runs and max_gates
 # label the same states, so modes can be compared state by state.
@@ -39,6 +41,7 @@ case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochast
 PER_TASK="${PER_TASK:-1}"
 MEM_PER_UNIT="${MEM_PER_UNIT:-16}"
 MAX_PARALLEL="${MAX_PARALLEL:-1000}"
+MAX_ARRAY="${MAX_ARRAY:-1000}"
 CPUS=$(( 2 * PER_TASK ))
 MEM="$(( MEM_PER_UNIT * PER_TASK ))G"
 
@@ -78,7 +81,12 @@ printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nseed_shards=%s\nhorizon
   "$(git -C third_party/qsymb rev-parse HEAD)" > "$DST/campaign.txt"
 
 BUILD=$(sbatch --parsable scripts/slurm/05a_build_jar.sbatch "$DST")
-ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((chunks - 1))%"$MAX_PARALLEL" --time="$TIME" \
-  --cpus-per-task="$CPUS" --mem="$MEM" \
-  scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES" "$SEED_SHARDS")
-echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks of $CPUS CPUs and $MEM, build job $BUILD, array job $ARRAY"
+: > "$DST/arrays.txt"
+for ((offset = 0; offset < chunks; offset += MAX_ARRAY)); do
+  n=$(( chunks - offset < MAX_ARRAY ? chunks - offset : MAX_ARRAY ))
+  ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((n - 1))%"$MAX_PARALLEL" --time="$TIME" \
+    --cpus-per-task="$CPUS" --mem="$MEM" \
+    scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES" "$SEED_SHARDS" "$offset")
+  echo "$ARRAY $offset" >> "$DST/arrays.txt"
+done
+echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks of $CPUS CPUs and $MEM, build job $BUILD, arrays $(cut -d' ' -f1 "$DST/arrays.txt" | paste -sd' ' -)"

@@ -200,6 +200,8 @@ What matters for a policy is the expected 32-seed gain of the move it picks, wit
 
 The choice of move matters (about 1.4 gates between best and worst where moves differ), uniform choice captures none of it, and a context-free ranking captures about 90%. Context can add at most about 0.09 gates per decision on these states. Gains appear in the first iteration and persist, while harm grows after it: clearly helpful moves average $+1.33$ after iteration 1 and $+1.13$ after 5, clearly harmful ones $-0.27$ then $-0.70$. Rules 243 and 287 help on average ($+0.56$, $+0.60$) and rule 294 hurts ($-0.26$), while the most common rules (232, 276, 41, 49) average near zero but help in some states and hurt in others. These are 12 states, so the margin between the context-free ranking and the oracle is not settled.
 
+**Next: a live test, and rollout labels for the GNN.** A ranking fit only on the training split's burst gains (`rankings/c1_burst_b10.json`, top rules 162, 3, 183, 238, 282, 287, 243, 232) reaches $+0.47$ per decision on the 19 validation states in a simulation of the symbolic thread (budget 66, first match applied, a rejected match is no move), against $+0.56$ for the oracle and $+0.02$ for uniform. The fork's `-policy ranked -ranking <file>` runs it live, and `08_online_eval.sh` compares it with uniform on the validation circuits over 5 seeds at 600 s. In parallel, a 32-seed, 5-iteration rollout campaign on the training circuits gives the GNN labels that include harm.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.
