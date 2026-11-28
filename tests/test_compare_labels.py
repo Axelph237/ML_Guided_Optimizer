@@ -59,3 +59,5 @@ def test_split_half_and_best_agreement():
     assert best_agreement([1.0, 0.0], [2.0, 0.0]) == (1.0, 0.5)
     assert best_agreement([1.0, 1.0, 0.0], [0.0, 3.0, 3.0]) == (0.5, 2 / 3), "a's tie is split; one of two is b's best"
     assert best_agreement([1.0, 1.0], [0.0, 1.0]) is None
+    assert best_agreement([0.0, 1.0, 1.0], [5.0, 4.0, 0.0]) == (0.0, 1 / 3), "a's ties both miss b's single best"
+    assert best_agreement([5.0, 4.0, 0.0], [0.0, 1.0, 1.0]) == (0.0, 2 / 3), "the reverse direction differs"

@@ -181,6 +181,7 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
     pooled_b: list[float] = []
     per_state: list[float] = []
     best: list[tuple[float, float]] = []
+    picked: list[tuple[float, float]] = []
     for h in shared:
         la, lb = a.labels[h], b.labels[h]
         pairs = [(ga, gb) for r in a.arms(la)
@@ -194,6 +195,8 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
             per_state.append(rho)
         if (x := best_agreement(xs, ys)) is not None:
             best.append(x)
+        if (x := best_agreement(ys, xs)) is not None:
+            picked.append(x)
     head = f"{a.name} vs {b.name}: {len(shared)} shared states, {len(pooled_a)} moves with both gains"
     if not pooled_a:
         return [head]
@@ -203,8 +206,11 @@ def agreement(a: Campaign, b: Campaign) -> list[str]:
         corr += f", within states mean {statistics.mean(per_state):.2f} over {len(per_state)} states"
     lines = [head, corr]
     if best:
-        lines.append(f"  {a.name}'s best move is also {b.name}'s best in {sum(p for p, _ in best):.1f}/{len(best)} states "
+        lines.append(f"  {a.name}'s best move is among {b.name}'s best in {sum(p for p, _ in best):.1f}/{len(best)} states "
                      f"(chance {sum(q for _, q in best):.1f})")
+    if picked:
+        lines.append(f"  {b.name}'s best move is among {a.name}'s best in {sum(p for p, _ in picked):.1f}/{len(picked)} states "
+                     f"(chance {sum(q for _, q in picked):.1f}); this is the direction that matters when {b.name} picks moves")
     return lines
 
 
