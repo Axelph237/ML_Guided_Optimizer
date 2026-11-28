@@ -208,6 +208,19 @@ The choice of move matters (about 1.4 gates between best and worst where moves d
 
 Two live runs test this, each about 40 SU against the existing uniform runs: the time-aware ranking (`rankings/c1_burst_time.json`), and a control that tries common rules with the worst training gain first (`rankings/c1_burst_bneg10.json`, $\beta = -10$; $+0.007$ per step offline, also fast). A literal reversal of the ranking was rejected as the control, because its first 66 rules match nothing on any validation state, so it would switch symbolic moves off rather than make bad ones.
 
+**What those runs showed** (`eval_v1time`, `eval_v1inv`, same circuits, seeds and budget). No fixed ranking beat uniform. Mean two-qubit reduction at 600 s:
+
+| Policy | Reduction | Difference from uniform per circuit | Fewer / more gates than uniform (of 20) |
+|---|---|---|---|
+| Uniform | 7.14% | | |
+| Time-aware ranking | 6.76% | $-0.38 \pm 0.32$ points | 3 / 8 |
+| Trained ranking | 6.68% | $-0.46 \pm 0.61$ points | 6 / 6 |
+| Inverted-gain control | 6.47% | $-0.67 \pm 0.34$ points | 1 / 10 |
+
+The time-aware ranking did what it was built for: symbolic steps of 3.3 s against 3.8 s for uniform, and 14.2 symbolic moves reaching a burst per run against 9.9 (55% of bursts against 42%). It still did not help, because it spent those moves almost entirely on rule 276 (1,252 of them), a common rule with no gain. The bad-policy control is the only one that looks worse than uniform, by about two standard errors, and it was slowest early (2.64% at 60 s against 3.13%). Every fixed ranking repeats itself: consecutive symbolic moves use the same rule 78 to 85% of the time, and only 14 to 28% of the moves in a run use distinct rules, against 11% and 67% for uniform. States are rarely revisited under any policy (1 to 2%).
+
+Reading: at the run level the order of symbolic rules is a weak lever. A deliberately bad order costs a little, and none of the good orders tested beats uniform. Per-decision gains measured offline, per try or per second, did not add up over a run. One explanation consistent with the logs, not tested, is that a fixed order keeps applying the same rule and gives up the variety of moves that uniform choice provides.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.
