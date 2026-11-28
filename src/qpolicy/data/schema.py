@@ -369,6 +369,60 @@ class Rollouts:
     horizon: int
     seeds: tuple[int, ...]
     base: RolloutArm
+    reseed: bool = False
+    """Every iteration reseeded the optimizer from (seed, step), so arms draw the same numbers at the same step."""
+
+
+@dataclass(frozen=True)
+class TreeLeaf:
+    """A second move in a tree labeling: `rule_id` matched the first burst's output, then one more burst left `cost`."""
+
+    rule_id: RuleId
+    cost_after: int
+    cost: int
+    timed_out: bool
+    wall_ms: int
+    hash: str
+    cached: bool
+
+
+@dataclass(frozen=True)
+class TreeNode:
+    """A first burst in a tree labeling, and every second move the optimizer would accept on its output.
+
+    `next` and `match_ms` are None when the burst timed out, which ends the tree at this node.
+    """
+
+    cost: int
+    timed_out: bool
+    wall_ms: int
+    hash: str
+    cached: bool
+    match_ms: int | None
+    next: tuple[TreeLeaf, ...] | None
+
+    def best(self, moves: int) -> int | None:
+        """The lowest cost reachable from this node's input within `moves` symbolic moves (1 or 2), each followed by
+        a burst. None when the first burst timed out."""
+        if self.timed_out:
+            return None
+        if moves == 1:
+            return self.cost
+        assert self.next is not None
+        return min([self.cost, *(leaf.cost for leaf in self.next)])
+
+    def wall_ms_total(self) -> int:
+        return self.wall_ms + (self.match_ms or 0) + sum(leaf.wall_ms for leaf in self.next or ())
+
+
+@dataclass(frozen=True)
+class Tree:
+    """The deterministic lookahead of a tree labeling, from the state with no first move."""
+
+    depth: int
+    next_depth: int
+    chunk_seed: int
+    base: TreeNode
 
 
 @dataclass(frozen=True)
@@ -379,6 +433,8 @@ class RuleHit:
     wall_ms: int
     rollout: RolloutArm | None = None
     """In a rollout labeling, set exactly when the optimizer would accept the move (`cost_after` at most the state's cost)."""
+    tree: TreeNode | None = None
+    """In a tree labeling, set exactly when the optimizer would accept the move."""
 
 
 @dataclass(frozen=True)
@@ -398,6 +454,7 @@ class StateLabels:
     base: BaseBurst | None
     rules: tuple[RuleMiss | RuleHit, ...]
     rollouts: Rollouts | None = None
+    tree: Tree | None = None
 
     def gain(self, rule_id: RuleId) -> int | None:
         """How many fewer cost units the burst leaves after applying the rule than without it.
@@ -429,6 +486,23 @@ class StateLabels:
         base = self.rollouts.base.costs
         return sum(b[h] - a[h] for b, a in zip(base, label.rollout.costs)) / len(base)
 
+    def tree_gain(self, rule_id: RuleId, moves: int = 2) -> int | None:
+        """How much lower the best cost within `moves` symbolic moves (1 or 2) is when the first move is the rule's
+        instead of no move, in a tree labeling.
+
+        0 for a match the optimizer would reject. None without a tree, when the rule did not match, or when either
+        side's first burst timed out.
+        """
+        if moves not in (1, 2):
+            raise ValueError(f"moves is {moves}, the tree has 1 or 2")
+        label = self.rules[rule_id]
+        if self.tree is None or not isinstance(label, RuleHit):
+            return None
+        if label.tree is None:
+            return 0
+        base, arm = self.tree.base.best(moves), label.tree.best(moves)
+        return None if base is None or arm is None else base - arm
+
 
 def _burst_outcome(r: dict[str, Any]) -> BurstOutcome:
     return BurstOutcome(r["cost_out"], r["timed_out"], r["wall_ms"])
@@ -439,6 +513,14 @@ def _rollout_arm(r: dict[str, Any], seeds: int, horizon: int, path: Path, line: 
     if len(costs) != seeds or any(len(row) != horizon for row in costs):
         raise RunDirError(path, line, f"{where}.costs is not {seeds} seeds by {horizon} iterations")
     return RolloutArm(costs, r["wall_ms"])
+
+
+def _tree_node(r: dict[str, Any]) -> TreeNode:
+    nxt = r.get("next")
+    leaves = None if nxt is None else tuple(
+        TreeLeaf(RuleId(x["rule_id"]), x["cost_after"], x["cost"], x["timed_out"], x["wall_ms"], x["hash"], x["cached"])
+        for x in nxt)
+    return TreeNode(r["cost"], r["timed_out"], r["wall_ms"], r["hash"], r["cached"], r.get("match_ms"), leaves)
 
 
 def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
@@ -466,7 +548,12 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
         if "rollouts" in r:
             ro = r["rollouts"]
             n, horizon = len(ro["seeds"]), ro["horizon"]
-            rollouts = Rollouts(horizon, tuple(ro["seeds"]), _rollout_arm(ro["base"], n, horizon, path, lineno, "rollouts.base"))
+            rollouts = Rollouts(horizon, tuple(ro["seeds"]), _rollout_arm(ro["base"], n, horizon, path, lineno, "rollouts.base"),
+                                ro.get("reseed", False))
+        tree = None
+        if "tree" in r:
+            t = r["tree"]
+            tree = Tree(t["depth"], t["next_depth"], t["chunk_seed"], _tree_node(t["base"]))
         rules: list[RuleMiss | RuleHit] = []
         for index, rule in enumerate(r["rules"]):
             if rule["rule_id"] != index:
@@ -476,19 +563,25 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
                 rules.append(RuleMiss(outcome, rule["wall_ms"]))
                 continue
             arm = None
+            accepted = rule["cost_after"] <= state.cost
+            if tree is not None and accepted != ("tree" in rule):
+                raise RunDirError(path, lineno, f"rules[{index}] has cost_after {rule['cost_after']} against state cost "
+                                  f"{state.cost}, so it should {'' if accepted else 'not '}have a tree node")
             if rollouts is not None:
-                accepted = rule["cost_after"] <= state.cost
                 if accepted != ("rollout" in rule):
                     raise RunDirError(path, lineno, f"rules[{index}] has cost_after {rule['cost_after']} against state cost "
                                       f"{state.cost}, so it should {'' if accepted else 'not '}have a rollout")
                 if accepted:
                     arm = _rollout_arm(rule["rollout"], len(rollouts.seeds), rollouts.horizon, path, lineno, f"rules[{index}].rollout")
             burst = _burst_outcome(rule["burst"]) if "burst" in rule else None
-            rules.append(RuleHit(rule["cost_after"], burst, rule["wall_ms"], arm))
+            rules.append(RuleHit(rule["cost_after"], burst, rule["wall_ms"], arm, _tree_node(rule["tree"]) if "tree" in rule else None))
         base = BaseBurst(r["depth"], r["chunk_seed"], _burst_outcome(r["base"])) if "base" in r else None
-        if out and ((base is None) != (out[0].base is None) or (rollouts is None) != (out[0].rollouts is None)):
+        first = out[0] if out else None
+        if first and ((base is None) != (first.base is None) or (rollouts is None) != (first.rollouts is None)
+                      or (tree is None) != (first.tree is None)
+                      or (rollouts is not None and first.rollouts is not None and rollouts.reseed != first.rollouts.reseed)):
             raise RunDirError(path, lineno, "mixes labeling modes; label a run one way")
         if out and rollouts is not None and rollouts.horizon != out[0].rollouts.horizon:
             raise RunDirError(path, lineno, f"rollout horizon {rollouts.horizon} differs from the file's first line")
-        out.append(StateLabels(state, base, tuple(rules), rollouts))
+        out.append(StateLabels(state, base, tuple(rules), rollouts, tree))
     return tuple(out)

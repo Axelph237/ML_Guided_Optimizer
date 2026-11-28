@@ -179,6 +179,11 @@ With single-burst gain labels, a context-free policy is within 0.03 gain per thr
 
 **Labels that look ahead.** The policy should learn which move leads somewhere better later, not which move pays off in the next burst. So the next labels are rollout labels, starting with $H = 10$ iterations and $N = 4$ seeds. A smoke campaign measures their cost and noise before the full campaign is sized. Stage 1 then trains its gain head on the rollout gain at horizon $H$ (`python -m qpolicy.data.dataset --horizon`), and the offline replay scores policies by that gain.
 
+**Rollout noise, and two fixes under test.** The smoke campaign (5 states, 2 seeds, $H = 5$) ran cleanly but measured no signal. In every state, the spread between arms' mean gains was smaller than seed noise alone would produce. In `C17_204` the same start ended at 176 or 189 gates depending only on the seed. Arms share seeds, but the optimizer draws from one random stream, so once an arm's circuit differs its later draws no longer line up with the base's. Two labelings now run on the same states for comparison (`07_rollouts.sh ... <mode>`, `qpolicy.eval.compare_labels`):
+
+- `reseed` keeps the rollouts but reseeds every iteration from the seed and the step, so arms draw the same numbers at the same step.
+- `tree` drops the randomness instead. It skips long rules and ILP, fixes the chunk window, and expands two symbolic moves, each followed by a burst at the run's depth schedule. A move's label is the best cost within two moves. It has no noise, but it describes a simplified optimizer, so it is only useful if its rankings agree with the real optimizer's.
+
 **Stage 2: iterate on the policy's own data.**
 1. Serve the current checkpoint and collect new runs with `RemotePolicy`, keeping $\varepsilon = 0.1$ so every rule is still tried sometimes.
 2. Relabel the new states, add them to the dataset, and retrain.

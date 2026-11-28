@@ -1,22 +1,29 @@
 #!/bin/bash
-# Submits a rollout densify campaign over the run directories of a collection
+# Submits a lookahead densify campaign over the run directories of a collection
 # campaign: one build job, then an array where each task runs 5 units in
-# parallel. A unit is one Java process that labels one state of one run, with
-# rollouts of the optimizer itself after every accepted match. Run on a login
-# node from the project root:
-#   bash scripts/slurm/07_rollouts.sh <collect_name> <name> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]
+# parallel. A unit is one Java process that labels one state of one run. Modes:
+#   stochastic  rollouts of the optimizer itself after every accepted match
+#   reseed      the same rollouts, reseeded every iteration so arms share luck
+#   tree        deterministic two-move lookahead (no long rules, fixed window);
+#               seeds and horizon are ignored
+# Run on a login node from the project root:
+#   bash scripts/slurm/07_rollouts.sh <collect_name> <name> <mode> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]
 # Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 12:00:00 per task.
-# Smoke test: bash scripts/slurm/07_rollouts.sh v1 rsmoke 1 2 5 5
+# Campaigns with the same collect_name, states_per_run, max_runs and max_gates
+# label the same states, so modes can be compared state by state.
+# Smoke test: bash scripts/slurm/07_rollouts.sh v1 rsmoke stochastic 1 2 5 5
 set -euo pipefail
-USAGE="usage: 07_rollouts.sh <collect_name> <name> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]"
+USAGE="usage: 07_rollouts.sh <collect_name> <name> <stochastic|reseed|tree> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time]"
 SRC="runs/collect_${1:?$USAGE}"
 DST="runs/densify_${2:?$USAGE}"
-STATES="${3:-4}"
-SEEDS="${4:-4}"
-HORIZON="${5:-10}"
-MAX_RUNS="${6:-0}"
-MAX_GATES="${7:-5000}"
-TIME="${8:-12:00:00}"
+MODE="${3:?$USAGE}"
+STATES="${4:-4}"
+SEEDS="${5:-4}"
+HORIZON="${6:-10}"
+MAX_RUNS="${7:-0}"
+MAX_GATES="${8:-5000}"
+TIME="${9:-12:00:00}"
+case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochastic, reseed or tree" >&2; exit 1 ;; esac
 PER_TASK=5
 MAX_PARALLEL=20
 
@@ -48,11 +55,11 @@ for ((k = 0; k < chunks; k++)); do
   for ((i = k; i < ${#units[@]}; i += chunks)); do echo "${units[$i]}"; done > "$list"
   echo "$list" >> "$DST/tasks.txt"
 done
-printf 'source=%s\nmode=rollouts\nstates_per_run=%s\nseeds=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
-  "$SRC" "$STATES" "$SEEDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
+printf 'source=%s\nmode=%s\nstates_per_run=%s\nseeds=%s\nhorizon=%s\nruns=%s\nmax_gates=%s\ntime=%s\nsubmitted=%s\nproject_commit=%s\nfork_commit=%s\n' \
+  "$SRC" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "${#runs[@]}" "$MAX_GATES" "$TIME" "$(date -Iseconds)" "$(git rev-parse HEAD)" \
   "$(git -C third_party/qsymb rev-parse HEAD)" > "$DST/campaign.txt"
 
 BUILD=$(sbatch --parsable scripts/slurm/05a_build_jar.sbatch "$DST")
 ARRAY=$(sbatch --parsable --dependency=afterok:"$BUILD" --array=0-$((chunks - 1))%"$MAX_PARALLEL" --time="$TIME" \
-  scripts/slurm/07b_rollout_task.sbatch "$DST" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES")
-echo "rollouts $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks, build job $BUILD, array job $ARRAY"
+  scripts/slurm/07b_rollout_task.sbatch "$DST" "$MODE" "$STATES" "$SEEDS" "$HORIZON" "$MAX_GATES")
+echo "$MODE $DST: ${#runs[@]} runs, ${#units[@]} units in $chunks tasks, build job $BUILD, array job $ARRAY"

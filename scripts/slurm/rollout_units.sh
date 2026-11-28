@@ -2,9 +2,15 @@
 # Runs inside the container from /root, where the rule files live. Runs every
 # "<run> <shard>" unit listed in <list> in parallel; each unit labels one state
 # of its run into <densify dir>/labels/<gateset>/<seed>/<circuit>/labels_<shard>.jsonl.
-#   rollout_units.sh <densify dir> <list> <shards> <seeds> <horizon> <max_gates>
+#   rollout_units.sh <densify dir> <list> <stochastic|reseed|tree> <shards> <seeds> <horizon> <max_gates>
 set -u
-DST="$1"; LIST="$2"; SHARDS="$3"; SEEDS="$4"; HORIZON="$5"; MAX_GATES="$6"
+DST="$1"; LIST="$2"; MODE="$3"; SHARDS="$4"; SEEDS="$5"; HORIZON="$6"; MAX_GATES="$7"
+case "$MODE" in
+  stochastic) flags=(-rollouts "$SEEDS" -horizon "$HORIZON") ;;
+  reseed) flags=(-rollouts "$SEEDS" -horizon "$HORIZON" -reseed) ;;
+  tree) flags=(-tree) ;;
+  *) echo "unknown mode $MODE" >&2; exit 1 ;;
+esac
 cd /root
 fail=0
 pids=()
@@ -22,7 +28,7 @@ while read -r run shard; do
   mkdir -p "$out"
   java --enable-preview -Xss256m -Xmx8g -Dsemantics.pool.size=2 -Dlongrule.reverse=true -cp "$DST/qsymb.jar" Densify \
     -run "/project/$run" -out "$out/labels_$shard.jsonl" -r "$r" -sr "$sr" \
-    -states 1 -shard "$shard/$SHARDS" -rollouts "$SEEDS" -horizon "$HORIZON" -maxgates "$MAX_GATES" \
+    -states 1 -shard "$shard/$SHARDS" "${flags[@]}" -maxgates "$MAX_GATES" \
     > "$out/densify_$shard.log" 2>&1 &
   pids+=($!)
   echo "[$(date +%H:%M:%S)] started $rel shard $shard"

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "labels.schema.json",
   "title": "Offline labels for one logged state (one labels.jsonl line, written by Densify)",
-  "description": "A gain labeling (Densify -gain) has depth, chunk_seed and base, and a burst on every matched rule. A rollout labeling (Densify -rollouts) has rollouts, and a rollout on every match the optimizer would accept, meaning cost_after is at most the state's cost. A match labeling has none of them.",
+  "description": "A gain labeling (Densify -gain) has depth, chunk_seed and base, and a burst on every matched rule. A rollout labeling (Densify -rollouts) has rollouts, and a rollout on every match the optimizer would accept, meaning cost_after is at most the state's cost. A tree labeling (Densify -tree) has tree, and a tree node on every accepted match. A match labeling has none of them.",
   "type": "object",
   "required": ["state_hash", "step", "rules"],
   "dependentRequired": {"base": ["depth", "chunk_seed"], "depth": ["base", "chunk_seed"], "chunk_seed": ["base", "depth"]},
@@ -31,6 +31,37 @@
         "wall_ms": {"type": "integer", "minimum": 0, "description": "time for all of this arm's rollouts"}
       }
     },
+    "tree_leaf": {
+      "type": "object",
+      "required": ["rule_id", "cost_after", "cost", "timed_out", "wall_ms", "hash", "cached"],
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {"type": "integer", "minimum": 0, "description": "the second move, a match the optimizer would accept on the first burst's output"},
+        "cost_after": {"type": "integer", "minimum": 0, "description": "cost after the second move, before its burst"},
+        "cost": {"type": "integer", "minimum": 0, "description": "cost after the second burst, at the tree's next_depth"},
+        "timed_out": {"type": "boolean", "description": "egglog timed out, so cost is cost_after"},
+        "wall_ms": {"type": "integer", "minimum": 0, "description": "burst time; 0 when cached"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "names the burst's output circuit"},
+        "cached": {"type": "boolean", "description": "the burst's input already appeared in this state's tree, so its result was reused"}
+      }
+    },
+    "tree_node": {
+      "type": "object",
+      "required": ["cost", "timed_out", "wall_ms", "hash", "cached"],
+      "additionalProperties": false,
+      "properties": {
+        "cost": {"type": "integer", "minimum": 0, "description": "cost after the first burst, at the tree's depth"},
+        "timed_out": {"type": "boolean", "description": "egglog timed out, so cost is the input's cost and the tree stops here"},
+        "wall_ms": {"type": "integer", "minimum": 0, "description": "burst time; 0 when cached"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "names the burst's output circuit"},
+        "cached": {"type": "boolean", "description": "the burst's input already appeared in this state's tree, so its result was reused"},
+        "match_ms": {"type": "integer", "minimum": 0, "description": "time to try every rule on the burst's output; 0 when that output was already expanded"},
+        "next": {"type": "array", "items": {"$ref": "#/$defs/tree_leaf"}, "description": "every second move the optimizer would accept, in rule_id order"}
+      },
+      "if": {"properties": {"timed_out": {"const": true}}},
+      "then": {"not": {"anyOf": [{"required": ["next"]}, {"required": ["match_ms"]}]}},
+      "else": {"required": ["next", "match_ms"]}
+    },
     "rule": {
       "type": "object",
       "required": ["rule_id", "outcome", "wall_ms"],
@@ -41,11 +72,12 @@
         "wall_ms": {"type": "integer", "minimum": 0, "description": "time to match, excluding the burst"},
         "cost_after": {"type": "integer", "minimum": 0, "description": "cost of the rewritten circuit before the burst"},
         "burst": {"$ref": "#/$defs/burst", "description": "the burst run on the rewritten circuit, in a gain labeling"},
-        "rollout": {"$ref": "#/$defs/rollout", "description": "the rollouts that start from the rewritten circuit, in a rollout labeling"}
+        "rollout": {"$ref": "#/$defs/rollout", "description": "the rollouts that start from the rewritten circuit, in a rollout labeling"},
+        "tree": {"$ref": "#/$defs/tree_node", "description": "the lookahead from the rewritten circuit, in a tree labeling"}
       },
       "if": {"properties": {"outcome": {"const": "matched"}}},
       "then": {"required": ["cost_after"]},
-      "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}, {"required": ["rollout"]}]}}
+      "else": {"not": {"anyOf": [{"required": ["cost_after"]}, {"required": ["burst"]}, {"required": ["rollout"]}, {"required": ["tree"]}]}}
     }
   },
   "properties": {
@@ -61,7 +93,19 @@
       "properties": {
         "horizon": {"type": "integer", "minimum": 1, "description": "SA iterations per rollout"},
         "seeds": {"type": "array", "minItems": 1, "items": {"type": "integer"}, "description": "one rollout per seed in every arm; arms share seeds"},
+        "reseed": {"type": "boolean", "description": "every iteration reseeded the optimizer from (seed, step); absent in files written before the flag existed, meaning false"},
         "base": {"$ref": "#/$defs/rollout", "description": "the rollouts that start from the state with no symbolic move"}
+      }
+    },
+    "tree": {
+      "type": "object",
+      "required": ["depth", "next_depth", "chunk_seed", "base"],
+      "additionalProperties": false,
+      "properties": {
+        "depth": {"type": "integer", "minimum": 1, "description": "opt1 depth of every first burst: the depth the run used for the burst after step"},
+        "next_depth": {"type": "integer", "minimum": 1, "description": "opt1 depth of every second burst: where the depth schedule moves after a first burst finishes"},
+        "chunk_seed": {"type": "integer", "description": "seeds the chunk window of every burst in the tree"},
+        "base": {"$ref": "#/$defs/tree_node", "description": "the lookahead from the state itself, with no first move"}
       }
     },
     "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}, "description": "one entry per rule, in rule_id order"}
@@ -75,6 +119,10 @@
     {
       "if": {"not": {"required": ["rollouts"]}},
       "then": {"properties": {"rules": {"items": {"not": {"required": ["rollout"]}}}}}
+    },
+    {
+      "if": {"not": {"required": ["tree"]}},
+      "then": {"properties": {"rules": {"items": {"not": {"required": ["tree"]}}}}}
     }
   ]
 }
