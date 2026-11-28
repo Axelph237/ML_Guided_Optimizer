@@ -590,8 +590,9 @@ def load_labels(path: str | Path, run: RunDir) -> tuple[StateLabels, ...]:
 @dataclass(frozen=True)
 class MergedLabels:
     labels: tuple[StateLabels, ...]
-    disagreeing: tuple[StateHash, ...]
-    """States whose seed shards matched different rules, left out of `labels`."""
+    dropped: dict[StateHash, int]
+    """Per state, how many seed shards were left out because they matched different rules from the majority. A state
+    with no single largest group of agreeing shards is left out entirely and counts all its shards."""
 
 
 def _match_signature(lab: StateLabels) -> tuple[object, ...]:
@@ -606,14 +607,16 @@ def merge_seed_shards(labels: Iterable[StateLabels]) -> MergedLabels:
     """Join the seed shards of each state (Densify -seedshard) into one labeling with all of their seeds.
 
     A state labeled once passes through. Shards must be rollout labelings with the same horizon and reseed flag and
-    disjoint seeds. Shards that matched different rules cannot be paired seed by seed, so the state is dropped and
-    reported in `disagreeing`. Match times add up, since every shard repeats the matching.
+    disjoint seeds. Shards that matched different rules cannot be paired seed by seed, so only the largest group of
+    agreeing shards is merged and the rest are reported in `dropped`. Matching occasionally misses a rule in one
+    process, so a lone odd shard should not cost the whole state. Match times add up, since every shard repeats the
+    matching.
     """
     groups: dict[StateHash, list[StateLabels]] = {}
     for lab in labels:
         groups.setdefault(lab.state.thread.state_hash, []).append(lab)
     out: list[StateLabels] = []
-    disagreeing: list[StateHash] = []
+    dropped: dict[StateHash, int] = {}
     for h, parts in groups.items():
         if len(parts) == 1:
             out.append(parts[0])
@@ -624,12 +627,23 @@ def merge_seed_shards(labels: Iterable[StateLabels]) -> MergedLabels:
         assert first is not None
         if any(p.rollouts.horizon != first.horizon or p.rollouts.reseed != first.reseed for p in parts):
             raise ValueError(f"seed shards of state {h} differ in horizon or reseed")
-        seeds = tuple(seed for p in parts for seed in p.rollouts.seeds)
-        if len(set(seeds)) != len(seeds):
+        all_seeds = [seed for p in parts for seed in p.rollouts.seeds]
+        if len(set(all_seeds)) != len(all_seeds):
             raise ValueError(f"seed shards of state {h} repeat a seed")
-        if len({_match_signature(p) for p in parts}) != 1:
-            disagreeing.append(h)
+        by_signature: dict[tuple[object, ...], list[StateLabels]] = {}
+        for p in parts:
+            by_signature.setdefault(_match_signature(p), []).append(p)
+        sizes = sorted((len(g) for g in by_signature.values()), reverse=True)
+        if len(sizes) > 1 and sizes[0] == sizes[1]:
+            dropped[h] = len(parts)
             continue
+        if len(sizes) > 1:
+            dropped[h] = len(parts) - sizes[0]
+        parts = max(by_signature.values(), key=len)
+        if len(parts) == 1:
+            out.append(parts[0])
+            continue
+        seeds = tuple(seed for p in parts for seed in p.rollouts.seeds)
         rules: list[RuleMiss | RuleHit] = []
         for i, r in enumerate(parts[0].rules):
             walls = sum(p.rules[i].wall_ms for p in parts)
@@ -641,4 +655,4 @@ def merge_seed_shards(labels: Iterable[StateLabels]) -> MergedLabels:
                 rules.append(replace(r, wall_ms=walls, rollout=rollout))
         rollouts = replace(first, seeds=seeds, base=_join_arms([p.rollouts.base for p in parts]))
         out.append(replace(parts[0], rules=tuple(rules), rollouts=rollouts))
-    return MergedLabels(tuple(out), tuple(disagreeing))
+    return MergedLabels(tuple(out), dropped)

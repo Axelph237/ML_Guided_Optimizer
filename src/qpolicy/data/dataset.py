@@ -87,8 +87,9 @@ def labeled_runs(densify_dir: Path) -> Iterator[tuple[RunDir, tuple[StateLabels,
     for rel, files in label_files(densify_dir).items():
         run = load_run_dir(logs / rel)
         merged = merge_seed_shards(lab for f in files for lab in load_labels(f, run))
-        if merged.disagreeing:
-            warnings.warn(f"{rel}: dropped {len(merged.disagreeing)} states whose seed shards matched different rules")
+        if merged.dropped:
+            warnings.warn(f"{rel}: dropped {sum(merged.dropped.values())} seed shards that matched different rules "
+                          f"from the rest of their state")
         yield run, merged.labels
 
 

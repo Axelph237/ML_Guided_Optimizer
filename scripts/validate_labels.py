@@ -57,8 +57,9 @@ def main(root: Path) -> int:
             print(f"FAIL {rel}: {exc}")
             continue
         labels = merged.labels
-        if merged.disagreeing:
-            print(f"WARN {rel}: dropped {len(merged.disagreeing)} states whose seed shards matched different rules")
+        if merged.dropped:
+            print(f"WARN {rel}: dropped {sum(merged.dropped.values())} seed shards that matched different rules "
+                  f"from the rest of their state")
         hits = 0
         for lab in labels:
             state_s.append(state_seconds(lab))
