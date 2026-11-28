@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=qsymb-rollout
 #SBATCH --output=runs/slurm/%x_%A_%a.out
-#SBATCH --time=12:00:00
+#SBATCH --time=04:00:00
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=16G
 #SBATCH --partition=caslake

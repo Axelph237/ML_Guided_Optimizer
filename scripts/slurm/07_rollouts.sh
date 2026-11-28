@@ -12,7 +12,8 @@
 #               seeds and horizon are ignored
 # Run on a login node from the project root:
 #   bash scripts/slurm/07_rollouts.sh <collect_name> <name> <mode> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time] [seed_shards]
-# Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 12:00:00 per task, 1 seed shard.
+# Defaults: 4 states per run, 4 seeds, 10 iterations, every run, 5000 gates, 04:00:00 per task, one seed
+# shard per seed (one seed per process).
 # seed_shards splits each state's seeds over that many processes, so wall time
 # shrinks with it while total CPU time stays the same. It must divide seeds;
 # tree mode ignores it. At most MAX_PARALLEL tasks (default 1000) run at once.
@@ -30,8 +31,8 @@ SEEDS="${5:-4}"
 HORIZON="${6:-10}"
 MAX_RUNS="${7:-0}"
 MAX_GATES="${8:-5000}"
-TIME="${9:-12:00:00}"
-SEED_SHARDS="${10:-1}"
+TIME="${9:-04:00:00}"
+SEED_SHARDS="${10:-$SEEDS}"
 case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochastic, reseed or tree" >&2; exit 1 ;; esac
 [ "$MODE" != tree ] || SEED_SHARDS=1
 [ $(( SEEDS % SEED_SHARDS )) -eq 0 ] || { echo "FATAL: seed_shards ($SEED_SHARDS) must divide seeds ($SEEDS)" >&2; exit 1; }
