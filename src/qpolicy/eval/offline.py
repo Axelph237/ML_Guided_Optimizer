@@ -4,8 +4,9 @@
 the policy's order, count every try (a rule skipped for missing gates spends
 budget too), and stop at the first match or after `budget` tries.
 
-Usage: python -m qpolicy.eval.offline <dataset.pt> [split]
-Fits the baselines on the train split and reports them on `split` (default val).
+Usage: python -m qpolicy.eval.offline <dataset.pt> [split] [beta]
+Fits the baselines on the train split and reports them on `split` (default val). `beta` weights mean gain in the
+"match rate + gain" rows (default 1).
 """
 
 from __future__ import annotations
@@ -104,7 +105,7 @@ def evaluate(score: Tensor, targets: Targets, cfg: SamplingConfig, samples: int 
     )
 
 
-def baseline_reports(train: Targets, held_out: Targets) -> dict[str, PolicyReport]:
+def baseline_reports(train: Targets, held_out: Targets, beta: float = 1.0) -> dict[str, PolicyReport]:
     rates = RuleRates.fit(train)
     sampled = SamplingConfig()
     zeros = torch.zeros(train.match.shape[1])
@@ -112,8 +113,8 @@ def baseline_reports(train: Targets, held_out: Targets) -> dict[str, PolicyRepor
         "uniform": evaluate(zeros, held_out, SamplingConfig(epsilon=1.0)),
         "match rate, sampled": evaluate(rates.score(beta=0), held_out, sampled),
         "match rate, greedy": evaluate(rates.score(beta=0), held_out, GREEDY),
-        "match rate + gain, sampled": evaluate(rates.score(), held_out, sampled),
-        "match rate + gain, greedy": evaluate(rates.score(), held_out, GREEDY),
+        "match rate + gain, sampled": evaluate(rates.score(beta), held_out, sampled),
+        "match rate + gain, greedy": evaluate(rates.score(beta), held_out, GREEDY),
         "oracle": evaluate(oracle_score(held_out), held_out, GREEDY),
     }
 
@@ -121,8 +122,10 @@ def baseline_reports(train: Targets, held_out: Targets) -> dict[str, PolicyRepor
 if __name__ == "__main__":
     ds = load(Path(sys.argv[1]))
     split = Split(sys.argv[2]) if len(sys.argv) > 2 else Split.VAL
+    beta = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
     held_out = Targets.of(ds.examples[split])
     print(f"{split.value}: {held_out.match.shape[0]} states, budget {thread_budget(held_out.match.shape[1])} tries per thread")
     print(HEADER)
-    for name, report in baseline_reports(Targets.of(ds.examples[Split.TRAIN]), held_out).items():
+    print(f"match rate + gain uses beta = {beta:g}")
+    for name, report in baseline_reports(Targets.of(ds.examples[Split.TRAIN]), held_out, beta).items():
         print(report.row(name))

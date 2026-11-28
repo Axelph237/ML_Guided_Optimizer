@@ -3,12 +3,11 @@
 # "<run> <shard> <seed shard>" unit listed in <list> in parallel; each unit
 # labels one state of its run into
 # <densify dir>/labels/<gateset>/<seed>/<circuit>/labels_<shard>[_s<seed shard>].jsonl.
-#   rollout_units.sh <densify dir> <list> <stochastic|reseed|tree> <shards> <seeds> <horizon> <max_gates> <seed_shards>
+#   rollout_units.sh <densify dir> <list> <stochastic|tree> <shards> <seeds> <horizon> <max_gates> <seed_shards>
 set -u
 DST="$1"; LIST="$2"; MODE="$3"; SHARDS="$4"; SEEDS="$5"; HORIZON="$6"; MAX_GATES="$7"; SEED_SHARDS="$8"
 case "$MODE" in
   stochastic) flags=(-rollouts "$SEEDS" -horizon "$HORIZON") ;;
-  reseed) flags=(-rollouts "$SEEDS" -horizon "$HORIZON" -reseed) ;;
   tree) flags=(-tree) ;;
   *) echo "unknown mode $MODE" >&2; exit 1 ;;
 esac

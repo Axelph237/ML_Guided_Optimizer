@@ -28,7 +28,7 @@ Unless a row says otherwise:
 | `train_s1a` | Stage 1 GNN training on `data/c1v1.pt` | 1,328 training, 275 validation states | local | | 0 |
 | `densify_rsmoke` | Rollout smoke test | 5 states, 2 seeds, 5 iterations | 64084487 | `bb31f77` / `b28e2e6c` | 15 |
 | `densify_cmp_stoch` | Stochastic rollouts | 19 states, 4 seeds, 5 iterations | 64109099 | `84aca82` / `7d3d16df` | 124 |
-| `densify_cmp_reseed` | Rollouts reseeded every iteration | same 19 states, 4 seeds | 64109105 | `84aca82` / `7d3d16df` | 134 |
+| `densify_cmp_reseed` | Rollouts reseeded every iteration (option since removed) | same 19 states, 4 seeds | 64109105 | `84aca82` / `7d3d16df` | 134 |
 | `densify_cmp_tree` | Deterministic two-move lookahead | same 19 states | 64109123 | `84aca82` / `7d3d16df` | 36 |
 | `densify_cmp_stoch32` | Reference rollouts | same 19 states, 32 seeds, one seed per process | 64141028 | `f588813` / `1a650f83` | 607 |
 | `eval_v1rank` | Live: uniform (the ranked half crashed, see below) | 20 circuits, seeds 1 to 5 | 64146744 | `19665fa` / `fab12121` | about 40 |
@@ -59,14 +59,14 @@ Rules 232 and 276 match 94% of validation states, so any context-free policy fin
 
 ### 3. The Stage 1 GNN did not beat the context-free ranking offline
 
-`train_s1a` (40 epochs, best checkpoint at epoch 9). On the 275 validation states, its mean gain per thread was 0.162 sampled and 0.238 greedy, against 0.146 and 0.297 for match rate plus gain; the 95% intervals overlap. Its match head scored an AUROC of 0.982, the same as the context-free match rate. Its gain head separated positive-gain matches better than per-rule mean gain (AUROC 0.903 against 0.849).
+`train_s1a` (40 epochs, best checkpoint at epoch 9). On the 275 validation states, its mean gain per thread was 0.162 sampled and 0.238 greedy, against 0.146 and 0.297 for match rate plus gain at the same $\beta = 1$ (finding 2). Its match head scored an AUROC of 0.982.
 
 ### 4. Rollout labels need tens of seeds
 
 The same 19 states, labeled four ways (`python -m qpolicy.eval.compare_labels runs/densify_cmp_stoch runs/densify_cmp_reseed runs/densify_cmp_tree runs/densify_cmp_stoch32`):
 
-- At 4 seeds, the stochastic and reseeded campaigns, which measure nearly the same quantity, had a within-state rank correlation of only 0.29. Reseeding every iteration did not reduce seed noise (0.54 against 0.61 for the spread of an arm's mean gain).
-- At 32 seeds, one rollout's final cost varies by 0.4 to 2.3 gates from seed to seed in most states, and by 8.5 on the 594-gate state. The split-half best-move agreement rose to 6.5 of 12 states (chance 2.1).
+- At 4 seeds, the stochastic and reseeded campaigns, which measure nearly the same quantity, had a within-state rank correlation of only 0.29. Reseeding every iteration did not reduce seed noise: the noise on an arm's mean gain from seeds alone was 0.54, against 0.61 without reseeding.
+- At 32 seeds, the seed-to-seed standard deviation of a no-move rollout's final cost has a median of 0.91 gates over the 19 states and reaches 8.48 on the 594-gate state. The split-half best-move agreement rose to 6.5 of 12 states (chance 2.1).
 - The deterministic tree cost 7.5 CPU-hours for the 19 states, against 299 for 32-seed rollouts.
 
 ### 5. Uniform choice gains nothing per decision, and burst gain is a partial proxy
@@ -119,12 +119,13 @@ From the check times Densify recorded on `densify_m1` and `densify_v1` (1,607 st
 
 | Policy | Gain per step | Seconds per step | Gain per minute of symbolic work |
 |---|---|---|---|
-| Uniform | $+0.094$ | 4.4 | $+1.29$ |
+| Uniform | $+0.089$ | 4.4 | $+1.22$ |
 | Trained ranking | $+0.418$ | 19.8 | $+1.27$ |
-| Time-aware ranking | $+0.218$ | 1.3 | $+10.3$ |
-| Oracle | $+0.444$ | 0.9 | $+28.9$ |
+| Time-aware ranking | $+0.218$ | 1.3 | $+10.32$ |
+| Inverted-gain control | $+0.007$ | 1.4 | $+0.31$ |
+| Oracle (best match first, nothing when no rule matches) | $+0.444$ | 0.9 | $+29.05$ |
 
-Per minute, the trained ranking and uniform are equal, as the live test found. The time-aware ranking's large offline advantage did not carry over live (finding 6).
+Per minute, the trained ranking and uniform are about equal, as the live test found. The time-aware ranking's large offline advantage did not carry over live (finding 6).
 
 ### 9. Engineering findings
 
@@ -140,4 +141,16 @@ The evidence has limits. The circuit-aware GNN never ran live. Twenty circuits w
 
 ## Reproducing the numbers
 
-Findings 2 to 4 and 6 come from tools in this repository, run on the campaign directories above. Findings 5, 7 and 8, and the time-to-target numbers in finding 6, come from one-off analyses of the same campaigns that are not yet in the repository.
+Every number above comes from these commands, run from the repository root on the synced campaign directories. Uniform figures that average over random rule orders use a fixed seed but can differ slightly from one-off runs.
+
+| Finding | Command |
+|---|---|
+| 1 | `uv run python scripts/validate_runs.py runs/forklog_64084490/logs` and the job's own summary in `runs/slurm/qsymb-forklog_64084490.out` |
+| 2 | `uv run python -m qpolicy.eval.offline data/c1v1.pt val` and, for the $\beta = 10$ row, the same with a trailing `10` |
+| 3 | `runs/train_s1a/metrics.jsonl` (epoch 9), against the $\beta = 1$ rows of finding 2 |
+| 4 | `uv run python -m qpolicy.eval.compare_labels runs/densify_cmp_stoch runs/densify_cmp_reseed runs/densify_cmp_tree runs/densify_cmp_stoch32` |
+| 5 | `uv run python -m qpolicy.eval.reference runs/densify_cmp_stoch32 --tree runs/densify_cmp_tree --ranking rankings/c1_burst_b10.json` |
+| 6, 7 | `uv run python -m qpolicy.eval.online runs/eval_v1rank runs/eval_v1rank2 runs/eval_v1time runs/eval_v1inv --diagnostics` |
+| 8 | `uv run python -m qpolicy.eval.check_time --eval runs/densify_v1 --also runs/densify_m1 --ranking rankings/c1_burst_b10.json --ranking rankings/c1_burst_time.json --ranking rankings/c1_burst_bneg10.json` |
+
+The rankings themselves come from `uv run python -m qpolicy.eval.ranking data/c1v1.pt <out.json>`, with `--beta 10` (trained), `--beta -10` (control) or `--time-labels runs/densify_m1` (time-aware).

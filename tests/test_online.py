@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
-from qpolicy.eval.online import load_campaigns, load_runs, report
+from qpolicy.eval.online import load_campaigns, load_runs, report, step_logs, step_report, time_to_baseline
 
 
 def _log(root: Path, policy: str, seed: int, circuit: str, original: int, progress: list[tuple[float, int]],
@@ -55,3 +56,37 @@ def test_a_rerun_campaign_replaces_unfinished_runs(tmp_path: Path):
     assert sorted(r.policy for r in runs) == ["ranked", "uniform"] and unfinished == []
     with pytest.raises(ValueError, match="more than one campaign"):
         load_campaigns([rerun, rerun])
+
+
+def _trajectory(root: Path, policy: str, seed: int, circuit: str, steps: list[list[tuple[int, str, int]]],
+                moves: list[int | None], states: list[str]) -> None:
+    d = root / "logs" / policy / "ibmnew" / f"s{seed}" / circuit
+    d.mkdir(parents=True)
+    att = [{"state_hash": f"h{k}", "step": k, "attempt": i, "rule_id": r, "outcome": o, "wall_ms": ms}
+           for k, step in enumerate(steps) for i, (r, o, ms) in enumerate(step)]
+    (d / "attempts.jsonl").write_text("".join(json.dumps(a) + "\n" for a in att))
+    bursts = [{"step": k, "cost_in": 1, "cost_out": 1, "timed_out": False, "wall_ms": 1,
+               **({} if m is None else {"symb_step": k, "symb_rule_id": m})} for k, m in enumerate(moves)]
+    (d / "bursts.jsonl").write_text("".join(json.dumps(b) + "\n" for b in bursts))
+    (d / "states.jsonl").write_text("".join(json.dumps({"state_hash": h}) + "\n" for h in states))
+
+
+def test_step_report_measures_speed_repetition_and_revisits(tmp_path: Path):
+    _trajectory(tmp_path, "ranked", 1, "a", [[(5, "no_match", 1000), (7, "accepted", 1000)], [(7, "accepted", 2000)]],
+                [None, 7, 7, 7], ["x", "y", "y", "z"])
+    logs = step_logs([tmp_path])
+    (log,) = logs["ranked"]
+    assert log.step_tries == (2, 1) and log.step_seconds == (2.0, 2.0)
+    assert log.moves == (7, 7, 7) and log.bursts == 4
+    line = step_report(logs)[1]
+    assert "1.5    2.0 s   3.0 (75%)  100%  33%  25%" in line
+
+
+def test_time_to_baseline_counts_runs_that_never_get_there(tmp_path: Path):
+    for seed in (1, 2, 3):
+        _log(tmp_path, "uniform", seed, "a", 20, [(100.0 * seed, 15)], 15)
+        _log(tmp_path, "ranked", seed, "a", 20, [(50.0, 15)] if seed == 1 else [(50.0, 18)], 15 if seed == 1 else 18)
+    runs, _ = load_runs(tmp_path)
+    lines = time_to_baseline(runs, "uniform", 600)
+    assert "ranked          runs reaching it 33%" in lines[1] and "uniform         runs reaching it 100%" in lines[2]
+    assert "+400 s" in lines[3], "ranked's median is 600 (never) against uniform's 200"

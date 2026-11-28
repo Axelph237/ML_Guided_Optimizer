@@ -7,7 +7,6 @@
 # unit, more for the largest circuits; rerun tasks that run out of memory with
 # 07c_retry.sh. Modes:
 #   stochastic  rollouts of the optimizer itself after every accepted match
-#   reseed      the same rollouts, reseeded every iteration so arms share luck
 #   tree        deterministic two-move lookahead (no long rules, fixed window);
 #               seeds and horizon are ignored
 # Run on a login node from the project root:
@@ -24,7 +23,7 @@
 # label the same states, so modes can be compared state by state.
 # Smoke test: bash scripts/slurm/07_rollouts.sh v1 rsmoke stochastic 1 2 5 5
 set -euo pipefail
-USAGE="usage: 07_rollouts.sh <collect_name> <name> <stochastic|reseed|tree> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time] [seed_shards]"
+USAGE="usage: 07_rollouts.sh <collect_name> <name> <stochastic|tree> [states_per_run] [seeds] [horizon] [max_runs] [max_gates] [time] [seed_shards]"
 SRC="runs/collect_${1:?$USAGE}"
 DST="runs/densify_${2:?$USAGE}"
 MODE="${3:?$USAGE}"
@@ -35,7 +34,7 @@ MAX_RUNS="${7:-0}"
 MAX_GATES="${8:-5000}"
 TIME="${9:-04:00:00}"
 SEED_SHARDS="${10:-$SEEDS}"
-case "$MODE" in stochastic|reseed|tree) ;; *) echo "FATAL: mode must be stochastic, reseed or tree" >&2; exit 1 ;; esac
+case "$MODE" in stochastic|tree) ;; *) echo "FATAL: mode must be stochastic or tree" >&2; exit 1 ;; esac
 [ "$MODE" != tree ] || SEED_SHARDS=1
 [ $(( SEEDS % SEED_SHARDS )) -eq 0 ] || { echo "FATAL: seed_shards ($SEED_SHARDS) must divide seeds ($SEEDS)" >&2; exit 1; }
 PER_TASK="${PER_TASK:-1}"
