@@ -168,3 +168,4 @@ This file records each project decision, why it was made, and who made it. New d
     - `PROJECT.md` (the original proposal) and `scripts/compare_smoke.py` (used by jobs 03 and 04) were kept, contrary to the first proposal, which wrongly called them empty and dead.
 
     With user. Current.
+86. **Move the logo assets out of the repository** (Nov 28). `assets/quell-anim.svg` and `assets/quell-logo.svg` were only used by the README removed in 84. The user had them moved to `~/Downloads`, outside the repository. User directive. Current.
